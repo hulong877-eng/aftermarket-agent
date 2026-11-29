@@ -116,6 +116,13 @@ jobs:
               >/dev/null 2>&1 && break || sleep 2
           done
           python scripts/ci_async_smoke.py
+      - name: Async worker diagnostics
+        if: failure()
+        run: |
+          docker compose --project-directory . -f deploy/compose.yml ps worker
+          docker compose --project-directory . -f deploy/compose.yml exec -T worker \
+            env | grep CHAT_ASYNC || true
+          docker compose --project-directory . -f deploy/compose.yml logs --tail=80 worker
       - name: Tool timeout smoke
         env:
           CHAT_ASYNC: "0"
