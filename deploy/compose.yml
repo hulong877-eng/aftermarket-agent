@@ -152,6 +152,7 @@ services:
       KNOWLEDGE_GRPC_ADDR: knowledge:50051
       INTERNAL_TOKEN: ${INTERNAL_TOKEN:?INTERNAL_TOKEN is required}
       MODEL_CHAT: ${MODEL_CHAT:-deepseek-chat}
+      TOOL_TIMEOUT_SCALE: ${TOOL_TIMEOUT_SCALE:-1.0}
       LLM_MOCK: ${LLM_MOCK:-0}
     depends_on:
       postgres:

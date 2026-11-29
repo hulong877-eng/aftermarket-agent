@@ -13,6 +13,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from shared.auth import create_access_token
 
+from .tool_guard import guarded
+
 TOOL_SPECS: list[dict] = [
     {
         "type": "function",
@@ -96,6 +98,7 @@ async def _svc_headers(tenant_id: str) -> dict:
     return {"Authorization": f"Bearer {token}"}
 
 
+@guarded("search_policy")
 async def search_policy(tenant_id: str, query: str) -> dict:
     import grpc
 
@@ -120,6 +123,7 @@ async def search_policy(tenant_id: str, query: str) -> dict:
     }
 
 
+@guarded("get_order")
 async def get_order(tenant_id: str, order_no: str) -> dict:
     async with httpx.AsyncClient(timeout=3) as c:
         r = await c.get(f"{_order_url()}/v1/orders/{order_no}", headers=await _svc_headers(tenant_id))
@@ -130,6 +134,7 @@ async def get_order(tenant_id: str, order_no: str) -> dict:
     return r.json()
 
 
+@guarded("get_shipment")
 async def get_shipment(tenant_id: str, order_no: str) -> dict:
     async with httpx.AsyncClient(timeout=3) as c:
         r = await c.get(f"{_order_url()}/v1/shipments/{order_no}", headers=await _svc_headers(tenant_id))
@@ -140,6 +145,7 @@ async def get_shipment(tenant_id: str, order_no: str) -> dict:
     return r.json()
 
 
+@guarded("get_ticket_status")
 async def get_ticket_status(tenant_id: str, ticket_id: str | None = None,
                             order_no: str | None = None) -> dict:
     headers = await _svc_headers(tenant_id)
@@ -163,6 +169,7 @@ async def get_ticket_status(tenant_id: str, ticket_id: str | None = None,
     return {"error": "需要 ticket_id 或 order_no"}
 
 
+@guarded("create_ticket")
 async def create_ticket(tenant_id: str, conversation_id: str, order_no: str, type_: str, reason: str) -> dict:
     headers = {
         **(await _svc_headers(tenant_id)),

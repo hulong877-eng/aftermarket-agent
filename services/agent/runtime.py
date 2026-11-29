@@ -213,7 +213,8 @@ async def _tool_loop(tenant_id: str, conversation_id: str, user_text: str, inten
                 args = {}
             events.append({"event": "stage", "data": {"stage": f"tool:{name}"}})
             result = await tools.execute(name, args, tenant_id, conversation_id)
-            TOOLS.labels(name, "error" if "error" in result else "ok").inc()
+            status = "timeout" if result.get("error") == "tool_timeout" else ("error" if "error" in result else "ok")
+            TOOLS.labels(name, status).inc()
             if args.get("order_no"):
                 entities["last_order_no"] = args["order_no"]
             if args.get("ticket_id"):
