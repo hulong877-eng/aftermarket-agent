@@ -15,6 +15,7 @@ from sqlalchemy import text
 
 from shared.config import get_settings
 from shared.db import session_factory
+from worker.chat_jobs import chat_loop, reaper_loop
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 log = logging.getLogger("worker")
@@ -198,6 +199,8 @@ async def main() -> None:
 
     start_http_server(int(os.environ.get("WORKER_METRICS_PORT", "9101")))
     log.info("worker started")
+    tasks = [asyncio.create_task(chat_loop(stop)),
+             asyncio.create_task(reaper_loop(stop))]
     last_reclaim = 0.0
     last_pending = 0.0
     async with httpx.AsyncClient(timeout=5.0) as http:
@@ -231,6 +234,9 @@ async def main() -> None:
             for _stream, messages in resp:
                 for msg_id, fields in messages:
                     await process(r, http, msg_id, fields)
+    for task in tasks:
+        task.cancel()
+    await asyncio.gather(*tasks, return_exceptions=True)
     await r.aclose()
 
 

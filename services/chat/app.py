@@ -6,18 +6,18 @@ import json
 import os
 
 import httpx
-from fastapi import APIRouter, Depends, Query
-from fastapi.responses import StreamingResponse
+from fastapi import APIRouter, Depends, Header, Query
+from fastapi.responses import JSONResponse, StreamingResponse
 from prometheus_client import Gauge
 from pydantic import BaseModel, Field
 
 from shared.auth import Principal, require_principal
-from shared.circuit import CircuitOpen, agent_breaker
 from shared.config import get_settings
 from shared.db import session_factory
 from shared.errors import AppError, Code
 from shared.limits import check
 
+from .jobs import create_or_get_job, get_job
 from .store import (
     add_message,
     create_conversation,
@@ -26,6 +26,7 @@ from .store import (
     list_messages,
     set_mode,
 )
+from .turn import run_turn
 
 router = APIRouter(tags=["chat"])
 AGENT_URL = os.environ.get("AGENT_URL", "http://agent:8000")
@@ -80,7 +81,8 @@ async def _agent_post(payload: dict) -> httpx.Response:
 
 
 @router.post("/v1/chat/messages", status_code=201)
-async def send_message(body: SendIn, p: Principal = Depends(require_principal)):
+async def send_message(body: SendIn, p: Principal = Depends(require_principal),
+                       idempotency_key: str | None = Header(default=None, alias="Idempotency-Key")):
     # 限流用短会话；不要在整个 agent 调用（最长 90s）期间占着连接池
     async with session_factory()() as db:
         await check(db, p.tenant_id, "chat.send", per_minute=30,
@@ -101,33 +103,25 @@ async def send_message(body: SendIn, p: Principal = Depends(require_principal)):
                 "answer": "", "mode": "human",
                 "stream_url": f"/v1/chat/stream/{cid}?after={saved['seq']}"}
 
-    try:
-        payload = {"conversation_id": cid, "tenant_id": p.tenant_id, "user_id": p.user_id,
-                   "text": body.text}
-        r = await agent_breaker.call(
-            _agent_post, payload,
-            failure_check=lambda resp: resp.status_code >= 500,
-        )
-        if r.status_code >= 400:
-            raise AppError(Code.UPSTREAM_UNAVAILABLE, f"agent 错误 {r.status_code}: {r.text[:200]}")
-        result = r.json()
-    except CircuitOpen as e:
-        raise AppError(Code.UPSTREAM_UNAVAILABLE, "agent 熔断中") from e
-    except httpx.HTTPError as e:
-        raise AppError(Code.UPSTREAM_UNAVAILABLE, f"agent 不可用: {e}") from e
+    if get_settings().chat_async:
+        key = idempotency_key or f"msg:{saved['message_id']}"
+        job = await create_or_get_job(p.tenant_id, cid, int(saved["seq"]), key)
+        return JSONResponse(status_code=202, content={
+            "job_id": str(job["id"]),
+            "status": job["status"],
+            "conversation_id": cid,
+            "stream_url": f"/v1/chat/stream/{cid}?after={saved['seq']}",
+        })
 
-    answer = result.get("answer", "")
-    saved = await add_message(p.tenant_id, cid, "assistant", answer, "bot")
-    return {
-        "conversation_id": cid,
-        "message_id": saved["message_id"],
-        "seq": saved["seq"],
-        "answer": answer,
-        "mode": "bot",
-        "state": result.get("state_value"),
-        "intent": result.get("intent"),
-        "stream_url": f"/v1/chat/stream/{cid}?after={saved['seq'] - 1}",
-    }
+    return await run_turn(cid, p.tenant_id, p.user_id, body.text)
+
+
+@router.get("/v1/chat/jobs/{job_id}")
+async def job_status(job_id: str, p: Principal = Depends(require_principal)):
+    job = await get_job(p.tenant_id, job_id)
+    if job is None:
+        raise AppError(Code.NOT_FOUND, "任务不存在")
+    return {**job, "job_id": str(job["id"]), "id": None}
 
 
 @router.get("/v1/chat/{conversation_id}/messages")

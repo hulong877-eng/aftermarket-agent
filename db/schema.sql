@@ -300,3 +300,21 @@ CREATE TABLE IF NOT EXISTS payment_callbacks (
 CREATE INDEX IF NOT EXISTS idx_payment_callbacks_refund ON payment_callbacks(refund_id);
 CREATE INDEX IF NOT EXISTS idx_tickets_tenant_status_created
     ON tickets (tenant_id, status, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS chat_jobs (
+    id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    tenant_id uuid NOT NULL REFERENCES tenants(id),
+    conversation_id uuid NOT NULL REFERENCES conversations(id),
+    user_message_id bigint,
+    idempotency_key text NOT NULL,
+    status text NOT NULL DEFAULT 'PENDING',
+    attempt int NOT NULL DEFAULT 0,
+    error text,
+    result_message_id bigint,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    updated_at timestamptz NOT NULL DEFAULT now(),
+    started_at timestamptz,
+    finished_at timestamptz,
+    UNIQUE (tenant_id, idempotency_key)
+);
+CREATE INDEX IF NOT EXISTS idx_chat_jobs_status_created ON chat_jobs(status, created_at);

@@ -122,6 +122,7 @@ services:
     image: aftermarket-chat:dev
     env_file: *id001
     environment:
+      CHAT_ASYNC: ${CHAT_ASYNC:-0}
       APP_MODE: chat
       DATABASE_URL: postgresql+asyncpg://app:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD
         is required}@postgres:5432/aftermarket
@@ -248,6 +249,7 @@ services:
     image: aftermarket-worker:dev
     env_file: *id001
     environment:
+      CHAT_ASYNC: ${CHAT_ASYNC:-0}
       APP_MODE: worker
       DATABASE_URL: postgresql+asyncpg://app:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD
         is required}@postgres:5432/aftermarket
