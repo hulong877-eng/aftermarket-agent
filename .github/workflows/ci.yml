@@ -92,6 +92,11 @@ jobs:
           pip install -r requirements-core.txt httpx pytest
           E2E_BASE=http://127.0.0.1:8080 E2E_ADMIN=http://127.0.0.1:18001 \
             pytest -q tests/integration
+      - name: Worker logs on failure
+        if: failure()
+        run: |
+          docker compose --project-directory . -f deploy/compose.yml ps worker
+          docker compose --project-directory . -f deploy/compose.yml logs --tail=120 worker
       - name: Smoke
         run: |
           docker compose --project-directory . -f deploy/compose.yml exec -T \
