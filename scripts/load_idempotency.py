@@ -60,7 +60,20 @@ async def main() -> int:
         rows = r.json()["items"]
         print(f"tickets in db for {ORDER}: {len(rows)}")
 
-        ok = len(tickets) == 1 and len(rows) == 1 and not errors
+        refunds: list[dict] = []
+        if len(tickets) == 1:
+            ticket_id = next(iter(tickets))
+            deadline = time.perf_counter() + 10
+            while time.perf_counter() < deadline:
+                detail = await c.get(f"/v1/tickets/{ticket_id}", headers=headers)
+                if detail.status_code == 200:
+                    refunds = detail.json().get("refunds", [])
+                    if refunds:
+                        break
+                await asyncio.sleep(0.5)
+            print(f"refunds in db for ticket {ticket_id}: {len(refunds)}")
+
+        ok = len(tickets) == 1 and len(rows) == 1 and len(refunds) == 1 and not errors
         print("IDEMPOTENCY", "PASS" if ok else "FAIL")
         return 0 if ok else 1
 

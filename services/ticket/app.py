@@ -162,16 +162,40 @@ async def create_ticket(
     ticket_id = str(uuid.uuid4())
     status = "APPROVED" if remaining <= threshold else "WAIT_APPROVAL"
 
-    await db.execute(
+    inserted = await db.execute(
         text(
             "INSERT INTO tickets (id, tenant_id, order_no, type, status, amount, reason, idem_key, sla_due_at) "
-            "VALUES (:id, :t, :no, :ty, 'PENDING', :amt, :r, :k, now() + interval '24 hours')"
+            "VALUES (:id, :t, :no, :ty, 'PENDING', :amt, :r, :k, now() + interval '24 hours') "
+            "ON CONFLICT (tenant_id, idem_key) DO NOTHING RETURNING id"
         ),
         {
             "id": ticket_id, "t": p.tenant_id, "no": body.order_no, "ty": body.type,
             "amt": remaining, "r": body.reason, "k": biz_key,
         },
     )
+    if inserted.first() is None:
+        # 不同 Idempotency-Key 并发创建同一业务单：唯一约束挡住后，回查并返回已有单
+        existing = (
+            await db.execute(
+                text(
+                    "SELECT id, status, amount FROM tickets "
+                    "WHERE tenant_id = :t AND idem_key = :k"
+                ),
+                {"t": p.tenant_id, "k": biz_key},
+            )
+        ).mappings().first()
+        if existing is None:
+            raise AppError(Code.STATE_CONFLICT, "该订单的售后单正在创建，请稍后重试")
+        response = {
+            "ticket_id": str(existing["id"]),
+            "status": existing["status"],
+            "amount": float(existing["amount"]),
+            "threshold": await _threshold(db, p.tenant_id),
+            "replayed": True,
+        }
+        await finish(db, p.tenant_id, idempotency_key, endpoint, response, 201, str(existing["id"]))
+        await db.commit()
+        return response
     await db.execute(
         text(
             "INSERT INTO ticket_events (ticket_id, from_state, to_state, actor, note) "
@@ -241,7 +265,17 @@ async def get_ticket(
             {"id": ticket_id},
         )
     ).mappings().all()
-    return {**dict(row), "timeline": [dict(e) for e in events]}
+    refunds = (
+        await db.execute(
+            text(
+                "SELECT id, status, amount, provider_ref, created_at FROM refunds "
+                "WHERE tenant_id = :t AND ticket_id = :id ORDER BY created_at"
+            ),
+            {"t": p.tenant_id, "id": ticket_id},
+        )
+    ).mappings().all()
+    return {**dict(row), "timeline": [dict(e) for e in events],
+            "refunds": [dict(r) for r in refunds]}
 
 
 @router.get("/v1/tickets")

@@ -4,8 +4,8 @@
 
 ## 主 bullet（4 条，每条一行）
 
-1. **多服务售后 Agent 平台**：Docker Compose 单机部署 6 服务 + worker（网关、会话、Agent、工单、订单、知识库），链路覆盖 HTTP / gRPC / Redis Streams。
-2. **Agent 与业务解耦**：LLM 只做意图与表达，金额计算、状态迁移、审批权限、工具参数由代码裁决；三层幂等（HTTP Key → 工单唯一键 → 退款 idem_key）+ outbox + 消费去重 + 死信，1000 并发重复请求实测 1 单 1 退款。
+1. **多服务售后 Agent 平台**：Docker Compose 单机部署 6 服务 + worker（14 个常驻容器），链路覆盖 HTTP / gRPC / Redis Streams。
+2. **Agent 与业务解耦**：LLM 只做意图与表达，金额计算、状态迁移、审批权限、工具参数由代码裁决；三层幂等（HTTP Key → 工单唯一键 → 退款 idem_key）+ outbox + 消费去重 + 重投死信 + XAUTOCLAIM（min-idle 60s）回收 PEL，1000 并发重复请求实测 1 单 1 退款。
 3. **多租户与资金安全**：全表 `tenant_id` + 查询强制带租户条件；tickets/approvals/refunds/orders/shipments 启用 Postgres RLS，ticket/order 以非 owner 角色连接（无租户上下文返回 0 行、跨租户写入被拒）；JWT + refresh 轮换与重用吊销 + Argon2。
 4. **可观测与交付**：Prometheus 抓 6 服务、Grafana 6 面板 + 6 条告警、OTel→Jaeger 跨服务 trace；GitHub Actions 覆盖 lint/单测/依赖审计/迁移/RLS/退款 E2E/smoke。
 
@@ -18,10 +18,10 @@
 
 | 不要写 | 原因 |
 |---|---|
-| XAUTOCLAIM | 用的是重投 + 死信 |
-| 6 条告警 | 实际 3 条 |
-| 14 容器 | 13 个常驻（migrate 是一次性任务） |
-| 百万级/高并发 | 实测规模是 100 SSE、1000 重复请求 |
+| 百万级/高并发 | 实测规模是 100 SSE、1000 重复请求、20 次 HTTP bench |
+| “生产级” | 单机 Compose，非 K8s；多副本未验证 |
+| 全库 RLS | 只有 5 张资金表，其余仍是应用层过滤 |
+| 真实模型生产链路 | 默认 `LLM_MOCK=1`，真实模型是手工验证 |
 
 ## 一句话版本
 

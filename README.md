@@ -1,5 +1,9 @@
 # 电商售后 Agent 平台
 
+[![ci](https://github.com/hulong877-eng/aftermarket-agent/actions/workflows/ci.yml/badge.svg)](https://github.com/hulong877-eng/aftermarket-agent/actions/workflows/ci.yml)
+
+> 过程证据在 [docs/verification/README.md](docs/verification/README.md)：M2–M9 的实测记录、失败与修复，不是一次性生成的结论。
+
 一个可单机部署的多租户售后 Agent：消费者聊天咨询/查单/申请退款，客服处理工单，主管审批大额退款。
 
 **Agent 只负责理解与表达，金额、状态、权限、审批全部由确定性代码控制。**
@@ -128,7 +132,7 @@ make smoke                # 端到端冒烟
 
 ```bash
 
-make test          # 33 passed；4 个集成测试默认跳过，CI 中带 env 执行
+make test          # 33 passed；5 个集成测试默认跳过，CI 中带 env 执行
 
 python scripts/smoke.py            # 端到端；DEMO_MODE=0 时跳过故障注入与退款
 
@@ -139,6 +143,10 @@ python scripts/verify_features.py  # refresh/限流/对账
 make load-sse                      # 100 并发 SSE
 
 python scripts/failure_drill.py    # 退款失败 → REFUND_FAILED
+
+python scripts/load_idempotency.py A1005   # 1000 并发同键，断言 1 单 1 退款
+
+python bench/bench_chat.py --n 20 --concurrency 5   # 客户端 QPS/P50/P95/P99
 
 ```
 

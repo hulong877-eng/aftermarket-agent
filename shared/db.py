@@ -1,7 +1,11 @@
 """数据库连接与请求级会话。
 
-RLS_ENFORCE=1 时，带租户上下文的请求会 `SET ROLE app_rw` 并设置 `app.tenant_id`，
-由数据库策略兜底；未设置上下文的请求（登录、注册）保持 owner 连接。
+租户上下文用会话级 `set_config('app.tenant_id', ..., false)`：
+- 每次从连接池取出会话时先写入当前租户（没有租户则写空）；
+- finally 再清一次，防止上下文泄漏到下一个请求；
+- 即使 finally 清理失败，下一次 checkout 也会覆盖，正确性不依赖单次清理成功。
+
+不用 `SET LOCAL` 的原因：一个请求内会多次 commit，`SET LOCAL` 在第一次 commit 后失效。
 """
 from __future__ import annotations
 
@@ -39,10 +43,9 @@ def session_factory() -> async_sessionmaker[AsyncSession]:
 
 async def get_session() -> AsyncIterator[AsyncSession]:
     async with session_factory()() as s:
-        tenant = current_tenant.get()
-        if tenant:
-            # ticket 以 app_rw 连接，策略始终生效；其他服务为 owner，此设置无害
-            await s.execute(text("SELECT set_config('app.tenant_id', :t, false)"), {"t": tenant})
+        tenant = current_tenant.get() or ""
+        # 每次 checkout 都覆盖，避免上一次 finally 清理失败把租户带进连接池
+        await s.execute(text("SELECT set_config('app.tenant_id', :t, false)"), {"t": tenant})
         try:
             yield s
         finally:

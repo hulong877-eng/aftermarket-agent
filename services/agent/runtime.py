@@ -17,7 +17,7 @@ from shared.limits import client as redis_client
 from shared.llm import LLMError, chat
 
 from . import tools
-from .metrics import HANDOFF, INTENT, LLM_TOKENS, TOOLS, TURNS
+from .metrics import HANDOFF, INTENT, LLM_CALLS, LLM_TOKENS, TOOLS, TURNS
 
 CONV_TOKEN_CAP = int(os.environ.get("CONV_TOKEN_CAP", "20000"))
 
@@ -192,6 +192,7 @@ async def _tool_loop(tenant_id: str, conversation_id: str, user_text: str, inten
 
     for step in range(4):
         r = await chat(messages, tools=tools.TOOL_SPECS, temperature=0.2, max_tokens=600)
+        LLM_CALLS.inc()
         usage["prompt_tokens"] += r["usage"].get("prompt_tokens", 0)
         usage["completion_tokens"] += r["usage"].get("completion_tokens", 0)
         LLM_TOKENS.labels("prompt").inc(r["usage"].get("prompt_tokens", 0))

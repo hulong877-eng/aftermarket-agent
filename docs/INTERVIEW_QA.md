@@ -32,7 +32,7 @@
 - 失败：attempts 计数，重新入队最多 3 次，超限进 `stream:dead`
 - 对账兜底：退款成功但工单没回写，每日对账自动修复
 
-**边界（主动说）**：目前没用 `XAUTOCLAIM`，用的是“失败重投 + 死信”。如果消费者进程崩溃留下 pending，需要人工或定时任务 reclaim。生产会加 `XAUTOCLAIM min-idle 60s`，处理逻辑本身幂等，所以重复投递安全。
+**边界（主动说）**：除了失败重投 + 死信，worker 每 30 秒用 `XAUTOCLAIM`（min-idle 60s）回收 pending，所以消费者崩溃留下的 PEL 会被重新处理；处理逻辑本身幂等，重复投递安全。
 
 ## 3. 1000 并发怎么证明“不是恰好没撞上”？
 
@@ -43,7 +43,9 @@
 - 兜底不是脚本，是数据库唯一约束：`tickets(tenant_id, idem_key)`、`refunds(tenant_id, idem_key)`
 - 另外用不同 key 再跑一次，确认不是“全被拒绝”
 
-**局限**：这是单机、同一 key 的回放；没有覆盖“两个不同 key 同时创建同一订单退款”的竞态——那个由业务唯一键兜底。
+**不同 key 的竞态**：两个不同 `Idempotency-Key` 同时创建同一订单退款时，`tickets(tenant_id, idem_key)` 唯一约束挡住输家；代码用 `INSERT ... ON CONFLICT DO NOTHING` 回查已有单并返回 201，不抛 500。单测/集成用例：`tests/integration/test_ticket_biz_idem.py`。
+
+**局限**：1000 并发仍是单机、同一 key 的回放；不同 key 的竞态只验证了“不 500、返回同一单”，没有做更高并发。
 
 ## 4. 多租户隔离，数据库层怎么兜底？
 
@@ -51,14 +53,15 @@
 资金链路（tickets/approvals/refunds/orders/shipments）由 Postgres RLS 兜底，ticket/order 以非 owner 角色连接，
 无租户上下文返回 0 行，跨租户写入被数据库拒绝；`app_rw` 读不到 users 表。
 
-**仍有的缺口**：conversations/messages/documents/chunks 还是应用层过滤。全库 RLS 的完整方案是：
+**实际实现**：会话级 `set_config('app.tenant_id', :t, false)`，不是 `SET LOCAL`。原因是单请求内会多次 commit，`SET LOCAL` 在第一次 commit 后就失效。
 
-- 服务用非 owner 角色，`FORCE ROW LEVEL SECURITY`
-- 策略 `USING (tenant_id = current_setting('app.tenant_id')::uuid)`
-- 每个事务开头 `SET LOCAL app.tenant_id`（连接池下必须用 `SET LOCAL`，事务结束自动失效）
-- 租户来自 JWT，内部调用来自 `X-Tenant-Id`，由中间件注入
+代价与补救：
 
-> 没做就直说“没做，方案是这个”。比含糊过去强。
+- 每次从连接池 checkout 时先覆盖 GUC（有租户写租户，没有写空）；
+- `finally` 里再清一次；即使这次清理失败，下一次 checkout 也会覆盖；
+- 所以正确性不依赖“业务代码记得清”，而是“每次取出连接先重置”。
+
+**仍有的缺口**：conversations/messages/documents/chunks 还是应用层过滤。更彻底的做法是 pool checkout 事件里统一 `RESET app.tenant_id` + `FORCE ROW LEVEL SECURITY`，当前没做。
 
 ## 5. 两个副本同时处理同一个会话会怎样？
 
@@ -77,7 +80,7 @@
 **答**：
 
 - Prometheus 抓 6 个服务，Grafana 6 面板（QPS/P95/5xx/工具/意图/转人工）
-- 3 条告警规则（5xx>5%、P95>1s、转人工激增）
+- 6 条告警规则（5xx 比例、5xx 错误数、P95、转人工、队列积压、退款失败率）
 - OTel → Jaeger，chat→agent 一次 14 spans
 - 日志 JSON 带 `trace_id`，响应头 `X-Trace-Id`
 
