@@ -41,6 +41,7 @@ jobs:
       LLM_MOCK: "1"
       PIP_INDEX_URL: https://pypi.org/simple
       PAYMENT_MOCK_SECRET: ci-payment-secret-0123456789
+      LOGIN_RATE_PER_MINUTE: "100"
     steps:
       - uses: actions/checkout@v4
       - name: Prepare .env

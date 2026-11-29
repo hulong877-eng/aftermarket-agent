@@ -5,6 +5,7 @@ import asyncio
 import ipaddress
 import json
 import logging
+import os
 import re
 import secrets
 import uuid
@@ -217,7 +218,8 @@ async def guest(request: Request, db: AsyncSession = Depends(get_session)):
 
 @router.post("/v1/auth/login", response_model=TokenOut)
 async def login(body: LoginIn, request: Request, db: AsyncSession = Depends(get_session)):
-    await check_ip(_client_ip(request), "auth.login", per_minute=10)
+    await check_ip(_client_ip(request), "auth.login",
+                    per_minute=int(os.environ.get("LOGIN_RATE_PER_MINUTE", "10")))
     row = (
         await db.execute(
             text(
