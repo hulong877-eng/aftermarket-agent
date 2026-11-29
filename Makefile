@@ -1,0 +1,85 @@
+COMPOSE := docker compose --project-directory . -f deploy/compose.yml
+PY := python
+
+.PHONY: help up down build ps logs migrate seed smoke p0-check rls-check cleanup-guests test lint fmt audit clean
+
+help:
+	@echo "up      启动全部服务（构建镜像）"
+	@echo "down    停止并移除容器"
+	@echo "ps      查看状态"
+	@echo "logs    跟随日志"
+	@echo "migrate 执行数据库迁移"
+	@echo "seed    写入演示数据（租户/用户/订单/物流）"
+	@echo "smoke   端到端冒烟（注册→登录→查单）"
+	@echo "test    单元测试"
+	@echo "audit   依赖漏洞扫描"
+
+up:
+	$(COMPOSE) up -d --build
+
+down:
+	$(COMPOSE) down
+
+build:
+	$(COMPOSE) build
+
+ps:
+	$(COMPOSE) ps
+
+logs:
+	$(COMPOSE) logs -f --tail=100
+
+migrate:
+	$(COMPOSE) run --rm migrate
+
+seed:
+	$(COMPOSE) exec -T gateway $(PY) -m scripts.seed
+
+seed-kb:
+	$(PY) scripts/seed_kb.py
+
+check-m3:
+	$(PY) scripts/m3_check.py
+
+chat-flow:
+	$(PY) scripts/chat_flow.py
+
+load-sse:
+	$(COMPOSE) exec -T -e BASE=http://nginx -e N=100 gateway $(PY) -m scripts.load_sse
+
+chaos:
+	$(PY) scripts/chaos_drill.py
+
+reset-demo:
+	$(COMPOSE) exec -T postgres psql -U app -d aftermarket -c "TRUNCATE tickets, ticket_events, approvals, refunds, outbox, consumed_events, notifications RESTART IDENTITY CASCADE; UPDATE orders SET refunded_total = 0;"
+	$(COMPOSE) exec -T redis redis-cli DEL stream:events stream:dead >/dev/null || true
+	$(COMPOSE) exec -T gateway $(PY) -m scripts.seed
+
+smoke:
+	$(PY) scripts/smoke.py
+
+p0-check:
+	$(COMPOSE) exec -T gateway python -m scripts.p0_check
+
+rls-check:
+	$(COMPOSE) exec -T gateway python -m scripts.rls_check
+
+cleanup-guests:
+	$(COMPOSE) exec -T gateway python -m scripts.cleanup_guests --apply
+
+test:
+	$(PY) -m pytest -q
+
+lint:
+	$(PY) -m ruff check .
+
+fmt:
+	$(PY) -m ruff format .
+
+audit:
+	@$(PY) -m pip_audit --version >/dev/null 2>&1 || { echo "pip-audit 未安装：pip install pip-audit"; exit 1; }
+	@$(PY) -m pip_audit -r requirements-core.txt
+	@$(PY) -m pip_audit -r requirements-knowledge.txt --no-deps
+
+clean:
+	$(COMPOSE) down -v

@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>客服工作台</title>
+  <link rel="stylesheet" href="/style.css" />
+</head>
+<body>
+  <header>
+    <h1>客服工作台</h1>
+    <nav><a href="/">聊天</a><a href="/admin.html">工作台</a></nav>
+  </header>
+
+  <main>
+    <section id="login" class="panel">
+      <h2>登录（客服/管理员）</h2>
+      <input id="email" value="demo@example.com" />
+      <input id="password" type="password" value="demo12345" />
+      <button id="loginBtn">登录</button>
+      <p class="hint">演示账号同时具备 admin 角色</p>
+    </section>
+
+    <section id="work" class="hidden">
+      <div class="panel" style="margin-bottom:16px">
+        <div class="row" style="justify-content:space-between;align-items:center">
+          <h2 style="margin:0;font-size:15px">工单</h2>
+          <button id="refreshTickets" class="ghost">刷新</button>
+        </div>
+        <table><thead><tr><th>订单</th><th>状态</th><th>金额</th><th>操作</th></tr></thead>
+          <tbody id="ticketRows"></tbody></table>
+      </div>
+
+      <div class="panel">
+        <div class="row" style="justify-content:space-between;align-items:center">
+          <h2 style="margin:0;font-size:15px">待接管会话</h2>
+          <button id="refreshQueue" class="ghost">刷新</button>
+        </div>
+        <table><thead><tr><th>会话</th><th>消息数</th><th>操作</th></tr></thead>
+          <tbody id="queueRows"></tbody></table>
+
+        <div id="detail" class="hidden" style="margin-top:16px;border-top:1px solid var(--line);padding-top:12px">
+          <h3 style="font-size:14px">会话详情</h3>
+          <p id="detailSummary" class="hint"></p>
+          <div id="detailMsgs" style="max-height:220px;overflow:auto;border:1px solid var(--line);border-radius:8px;padding:8px"></div>
+          <div class="row">
+            <input id="replyText" placeholder="以客服身份回复…" />
+            <button id="replyBtn">发送</button>
+            <button id="resumeBtn" class="ghost">交回机器人</button>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script src="/admin.js"></script>
+</body>
+</html>

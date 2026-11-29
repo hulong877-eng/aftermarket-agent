@@ -1,0 +1,47 @@
+{
+  "uid": "aftermarket",
+  "title": "售后 Agent 平台",
+  "timezone": "browser",
+  "refresh": "5s",
+  "time": {"from": "now-15m", "to": "now"},
+  "panels": [
+    {
+      "id": 1, "type": "timeseries", "title": "QPS（按服务）",
+      "gridPos": {"h": 8, "w": 12, "x": 0, "y": 0},
+      "datasource": {"type": "prometheus", "uid": "Prometheus"},
+      "targets": [{"expr": "sum(rate(http_requests_total[1m])) by (service)", "legendFormat": "{{service}}"}]
+    },
+    {
+      "id": 2, "type": "timeseries", "title": "P95 延迟",
+      "gridPos": {"h": 8, "w": 12, "x": 12, "y": 0},
+      "datasource": {"type": "prometheus", "uid": "Prometheus"},
+      "targets": [{"expr": "histogram_quantile(0.95, sum(rate(http_request_duration_seconds_bucket[1m])) by (le, service))", "legendFormat": "{{service}}"}]
+    },
+    {
+      "id": 3, "type": "timeseries", "title": "5xx 比例",
+      "gridPos": {"h": 8, "w": 12, "x": 0, "y": 8},
+      "datasource": {"type": "prometheus", "uid": "Prometheus"},
+      "targets": [{"expr": "sum(rate(http_requests_total{status=~\"5..\"}[1m])) / clamp_min(sum(rate(http_requests_total[1m])), 0.001)", "legendFormat": "5xx ratio"}]
+    },
+    {
+      "id": 4, "type": "timeseries", "title": "工具调用（成功/失败）",
+      "gridPos": {"h": 8, "w": 12, "x": 12, "y": 8},
+      "datasource": {"type": "prometheus", "uid": "Prometheus"},
+      "targets": [{"expr": "sum(rate(tool_calls_total[1m])) by (tool, status)", "legendFormat": "{{tool}}/{{status}}"}]
+    },
+    {
+      "id": 5, "type": "timeseries", "title": "意图分布",
+      "gridPos": {"h": 8, "w": 12, "x": 0, "y": 16},
+      "datasource": {"type": "prometheus", "uid": "Prometheus"},
+      "targets": [{"expr": "sum(rate(agent_intent_total[5m])) by (intent)", "legendFormat": "{{intent}}"}]
+    },
+    {
+      "id": 6, "type": "stat", "title": "转人工（5m）",
+      "gridPos": {"h": 8, "w": 12, "x": 12, "y": 16},
+      "datasource": {"type": "prometheus", "uid": "Prometheus"},
+      "targets": [{"expr": "sum(increase(agent_handoff_total[5m]))"}]
+    }
+  ],
+  "schemaVersion": 39,
+  "version": 1
+}

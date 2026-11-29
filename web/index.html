@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>售后助手 · 演示</title>
+  <link rel="stylesheet" href="/style.css" />
+</head>
+<body>
+  <header>
+    <h1>售后助手</h1>
+    <nav><a href="/">聊天</a></nav>
+  </header>
+
+  <main id="app">
+    <section id="login" class="panel">
+      <h2>登录</h2>
+      <input id="email" value="demo@example.com" placeholder="邮箱" />
+      <input id="password" type="password" value="demo12345" placeholder="密码" />
+      <button id="loginBtn">登录</button>
+      <button id="guestBtn" class="ghost">游客体验（独立店铺）</button>
+      <p class="hint">演示账号 demo@example.com / demo12345</p>
+    </section>
+
+    <section id="chat" class="panel hidden">
+      <div id="banner" class="banner hidden">人工客服已接入</div>
+      <div id="messages"></div>
+      <div class="row">
+        <input id="input" placeholder="说点什么，例如：七天无理由怎么算？" />
+        <button id="sendBtn">发送</button>
+      </div>
+      <div class="row">
+        <button id="handoffBtn" class="ghost">转人工</button>
+        <span id="status" class="hint"></span>
+      </div>
+    </section>
+  </main>
+
+  <script src="/chat.js"></script>
+</body>
+</html>

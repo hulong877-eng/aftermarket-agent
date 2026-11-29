@@ -1,0 +1,59 @@
+syntax = "proto3";
+
+package knowledge.v1;
+
+// 服务间通信约定：
+// - 只在 agent-service -> knowledge-service 这条链路使用 gRPC
+// - 租户与链路信息放 metadata：x-tenant-id / x-trace-id / x-request-id
+// - 调用方必须设置 deadline：Search 3s，Ingest 30s
+
+message SearchRequest {
+  string tenant_id = 1;
+  string query = 2;
+  int32 top_k = 3;
+  bool with_citation = 4;
+}
+
+message Chunk {
+  string chunk_id = 1;
+  string document_id = 2;
+  string source = 3;      // 文件名，用于回答里标注出处
+  string content = 4;
+  float score = 5;
+}
+
+message SearchResponse {
+  repeated Chunk chunks = 1;
+  string trace_id = 2;
+}
+
+message IngestRequest {
+  string tenant_id = 1;
+  string title = 2;
+  string source = 3;
+  bytes content = 4;      // 原始文件字节
+  string mime_type = 5;
+}
+
+message IngestResponse {
+  string job_id = 1;
+  string status = 2;      // ACCEPTED | REJECTED
+}
+
+message HealthRequest {}
+
+message HealthResponse {
+  string status = 1;      // SERVING | NOT_SERVING
+  string version = 2;
+}
+
+service KnowledgeService {
+  // 向量 + 关键词检索，返回带出处与分数的片段
+  rpc Search (SearchRequest) returns (SearchResponse);
+
+  // 文档入库，立即返回 job_id（实际解析在 worker 里异步完成）
+  rpc Ingest (IngestRequest) returns (IngestResponse);
+
+  // 健康检查，供 Compose healthcheck / 负载均衡探活
+  rpc Health (HealthRequest) returns (HealthResponse);
+}

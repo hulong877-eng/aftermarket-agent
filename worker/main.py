@@ -1,0 +1,224 @@
+"""worker：消费 stream:events，执行退款与通知；失败重试 3 次后进死信。"""
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+import os
+import signal
+import time
+
+import httpx
+import redis.asyncio as aioredis
+from sqlalchemy import text
+
+from shared.config import get_settings
+from shared.db import session_factory
+
+logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+log = logging.getLogger("worker")
+STREAM = "stream:events"
+GROUP = "worker"
+CONSUMER = os.environ.get("HOSTNAME", "w1")
+DEAD = "stream:dead"
+
+
+class NonRetryable(Exception):
+    """4xx 等不可重试错误：直接进死信，避免无效重试。"""
+
+
+async def handle_refund(http: httpx.AsyncClient, ev: dict) -> None:
+    s = get_settings()
+    payload = ev["payload"]
+    ticket_id = payload["ticket_id"]
+    r = await http.post(
+        f"{s.order_url}/internal/refunds",
+        json={
+            "ticket_id": ticket_id,
+            "order_no": payload.get("order_no"),
+            "amount": payload.get("amount"),
+            "idem_key": payload.get("idem_key", f"refund:{ticket_id}"),
+        },
+        headers={"X-Internal-Token": s.internal_token, "X-Tenant-Id": ev["tenant_id"]},
+    )
+    if r.status_code >= 500 or r.status_code == 429:
+        raise RuntimeError(f"order refund {r.status_code}")
+    if r.status_code >= 400:
+        raise NonRetryable(f"order refund {r.status_code}: {r.text[:200]}")
+    r.raise_for_status()
+    result = r.json()
+    r = await http.post(
+        f"{s.ticket_url}/internal/tickets/{ticket_id}/refund-result",
+        json={"status": result["status"], "refund_id": result["refund_id"]},
+        headers={"X-Internal-Token": s.internal_token, "X-Tenant-Id": ev["tenant_id"]},
+    )
+    if r.status_code >= 400:
+        raise RuntimeError(f"ticket writeback {r.status_code}: {r.text[:200]}")
+
+
+async def handle_notify(ev: dict) -> None:
+    async with session_factory()() as db:
+        await db.execute(
+            text(
+                "INSERT INTO notifications (tenant_id, ticket_id, event_type, channel, payload, status, sent_at) "
+                "VALUES (:t, :tid, :e, 'mock', CAST(:p AS jsonb), 'SENT', now())"
+            ),
+            {
+                "t": ev["tenant_id"],
+                "tid": ev["payload"].get("ticket_id"),
+                "e": ev["event_type"],
+                "p": json.dumps(ev["payload"], ensure_ascii=False),
+            },
+        )
+        await db.commit()
+
+
+async def dispatch(http: httpx.AsyncClient, ev: dict) -> None:
+    et = ev["event_type"]
+    if et == "refund.requested":
+        # 退款需要订单号：从 ticket 侧带过来，或在 payload 里补
+        if not ev["payload"].get("order_no"):
+            async with session_factory()() as db:
+                row = (
+                    await db.execute(
+                        text("SELECT order_no FROM tickets WHERE id = :id AND tenant_id = :t"),
+                        {"id": ev["payload"]["ticket_id"], "t": ev["tenant_id"]},
+                    )
+                ).first()
+                if row:
+                    ev["payload"]["order_no"] = row[0]
+        await handle_refund(http, ev)
+    elif et == "notify.requested":
+        await handle_notify(ev)
+    else:
+        log.info("skip event %s", et)
+
+
+async def mark_refund_failed(http: httpx.AsyncClient, ev: dict, error: str) -> None:
+    """重试耗尽后回写失败状态，让工单进入 REFUND_FAILED（可转人工）。"""
+    s = get_settings()
+    try:
+        await http.post(
+            f"{s.ticket_url}/internal/tickets/{ev['payload']['ticket_id']}/refund-result",
+            json={"status": "FAILED", "error": error[:200]},
+            headers={"X-Internal-Token": s.internal_token, "X-Tenant-Id": ev["tenant_id"]},
+            timeout=5.0,
+        )
+        log.info("marked ticket %s REFUND_FAILED", ev["payload"]["ticket_id"])
+    except Exception:
+        log.exception("mark refund failed error")
+
+
+async def process(r: aioredis.Redis, http: httpx.AsyncClient, msg_id: str, fields: dict) -> None:
+    ev = {
+        "event_id": fields["event_id"],
+        "tenant_id": fields["tenant_id"],
+        "aggregate_id": fields["aggregate_id"],
+        "event_type": fields["event_type"],
+        "payload": json.loads(fields["payload"]),
+    }
+    try:
+        async with session_factory()() as db:
+            seen = (
+                await db.execute(
+                    text("SELECT 1 FROM consumed_events WHERE event_id = :id"),
+                    {"id": ev["event_id"]},
+                )
+            ).first()
+        if seen:
+            await r.xack(STREAM, GROUP, msg_id)
+            return
+
+        await dispatch(http, ev)
+
+        async with session_factory()() as db:
+            await db.execute(
+                text("INSERT INTO consumed_events (event_id, consumer) VALUES (:id, :c) ON CONFLICT DO NOTHING"),
+                {"id": ev["event_id"], "c": CONSUMER},
+            )
+            await db.commit()
+        await r.xack(STREAM, GROUP, msg_id)
+    except NonRetryable as e:
+        await r.xadd(DEAD, {**fields, "error": str(e)[:500]})
+        await r.xack(STREAM, GROUP, msg_id)
+        log.error("event %s non-retryable -> dead: %s", ev["event_id"], e)
+    except Exception as e:
+        attempts = await r.hincrby(f"attempts:{ev['event_id']}", "n", 1)
+        log.warning("event %s failed (attempt %s): %s", ev["event_id"], attempts, e)
+        if attempts >= 3:
+            if ev["event_type"] == "refund.requested":
+                await mark_refund_failed(http, ev, str(e))
+            await r.xadd(DEAD, {**fields, "error": str(e)[:500]})
+            await r.xack(STREAM, GROUP, msg_id)
+            log.error("event %s -> dead letter", ev["event_id"])
+        else:
+            await r.xadd(STREAM, fields)
+            await r.xack(STREAM, GROUP, msg_id)
+
+
+async def reclaim(r, http: httpx.AsyncClient) -> None:
+    """认领闲置 pending 消息，避免 consumer 名变化后消息永久卡在 PEL。"""
+    start = "0-0"
+    while True:
+        try:
+            res = await r.xautoclaim(STREAM, GROUP, CONSUMER, 60_000, start_id=start, count=10)
+        except Exception as e:
+            if "NOGROUP" not in str(e):
+                log.exception("xautoclaim failed")
+            return
+        next_id, messages = res[0], res[1]
+        for msg_id, fields in messages:
+            if fields:
+                log.warning("reclaimed pending %s", msg_id)
+                await process(r, http, msg_id, fields)
+        if not messages or str(next_id) in ("0-0", "0"):
+            return
+        start = next_id
+
+
+async def main() -> None:
+    s = get_settings()
+    r = aioredis.from_url(s.redis_url, decode_responses=True)
+    try:
+        await r.xgroup_create(STREAM, GROUP, id="0", mkstream=True)
+    except Exception as e:
+        if "BUSYGROUP" not in str(e):
+            raise
+    stop = asyncio.Event()
+    for sig in (signal.SIGINT, signal.SIGTERM):
+        try:
+            signal.signal(sig, lambda *_: stop.set())
+        except Exception:
+            pass
+
+    log.info("worker started")
+    last_reclaim = 0.0
+    async with httpx.AsyncClient(timeout=5.0) as http:
+        while not stop.is_set():
+            now = time.monotonic()
+            if now - last_reclaim > 30:
+                await reclaim(r, http)
+                last_reclaim = now
+            try:
+                resp = await r.xreadgroup(GROUP, CONSUMER, {STREAM: ">"}, count=10, block=1000)
+            except Exception as e:
+                if "NOGROUP" in str(e):
+                    # 流或消费组被清空（例如重置演示数据）后自动重建
+                    try:
+                        await r.xgroup_create(STREAM, GROUP, id="0", mkstream=True)
+                    except Exception:
+                        pass
+                    continue
+                log.exception("xreadgroup failed")
+                await asyncio.sleep(1)
+                continue
+            if not resp:
+                continue
+            for _stream, messages in resp:
+                for msg_id, fields in messages:
+                    await process(r, http, msg_id, fields)
+    await r.aclose()
+
+
+if __name__ == "__main__":
+    asyncio.run(main())

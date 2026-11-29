@@ -1,0 +1,17 @@
+global:
+  scrape_interval: 5s
+  evaluation_interval: 5s
+
+scrape_configs:
+  - job_name: aftermarket
+    metrics_path: /metrics
+    static_configs:
+      - targets:
+          - gateway:8000
+          - chat:8000
+          - agent:8000
+          - ticket:8000
+          - order:8000
+          - knowledge:8000
+        labels:
+          env: demo

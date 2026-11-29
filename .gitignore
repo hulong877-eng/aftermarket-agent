@@ -1,0 +1,10 @@
+﻿.env
+*.pyc
+__pycache__/
+.pytest_cache/
+.venv/
+data/*
+!data/kb/
+!data/kb/*.md
+*.log
+deploy/nginx/certs/
