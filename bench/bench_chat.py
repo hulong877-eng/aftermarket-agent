@@ -1,14 +1,16 @@
 """HTTP / Agent 链路基准：QPS、P50/P95/P99、LLM 调用占比。
 
 用法（本机栈已启动）：
-    python bench/bench_chat.py --n 100 --concurrency 5
+    python bench/bench_chat.py --n 120 --concurrency 12 --tenants 6
 
-客户端延迟来自真实 HTTP 请求；Agent P95 与 LLM 调用占比从 Prometheus 查询。
+--tenants > 1 时用游客租户分散请求，绕开单租户约 30/min 的限流；
+不修改服务端限流配置，测的仍是真实网关 + chat + agent 链路。
 """
 from __future__ import annotations
 
 import argparse
 import asyncio
+import itertools
 import math
 import statistics
 import time
@@ -37,35 +39,50 @@ async def prom(query: str) -> float | None:
         return None
 
 
+async def make_ctx(c: httpx.AsyncClient, token: str) -> tuple[str, str]:
+    first = await c.post("/v1/chat/messages", headers={"Authorization": f"Bearer {token}"},
+                         json={"conversation_id": None, "text": "七天无理由怎么算？"})
+    first.raise_for_status()
+    return token, first.json()["conversation_id"]
+
+
 async def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--n", type=int, default=100)
-    ap.add_argument("--concurrency", type=int, default=5)
+    ap.add_argument("--n", type=int, default=120)
+    ap.add_argument("--concurrency", type=int, default=12)
+    ap.add_argument("--tenants", type=int, default=1)
     args = ap.parse_args()
 
     async with httpx.AsyncClient(base_url=BASE, timeout=60) as c:
-        login = await c.post("/v1/auth/login", json={
-            "email": "demo@example.com", "password": "demo12345"})
-        login.raise_for_status()
-        token = login.json()["access_token"]
-        headers = {"Authorization": f"Bearer {token}"}
+        tokens: list[str] = []
+        if args.tenants == 1:
+            login = await c.post("/v1/auth/login", json={
+                "email": "demo@example.com", "password": "demo12345"})
+            login.raise_for_status()
+            tokens.append(login.json()["access_token"])
+        else:
+            for _ in range(args.tenants):
+                g = await c.post("/v1/auth/guest")
+                g.raise_for_status()
+                tokens.append(g.json()["access_token"])
 
-        first = await c.post("/v1/chat/messages", headers=headers,
-                             json={"conversation_id": None, "text": "七天无理由怎么算？"})
-        first.raise_for_status()
-        cid = first.json()["conversation_id"]
+        ctxs = await asyncio.gather(*(make_ctx(c, t) for t in tokens))
+        print(f"tenants={len(ctxs)}")
 
         sem = asyncio.Semaphore(args.concurrency)
         latencies: list[float] = []
         errors = 0
         statuses: dict[int, int] = {}
+        counter = itertools.count()
 
         async def one() -> None:
             nonlocal errors
             async with sem:
+                token, cid = ctxs[next(counter) % len(ctxs)]
                 t0 = time.perf_counter()
                 try:
-                    r = await c.post("/v1/chat/messages", headers=headers,
+                    r = await c.post("/v1/chat/messages",
+                                     headers={"Authorization": f"Bearer {token}"},
                                      json={"conversation_id": cid, "text": "那退款多久到账？"})
                     statuses[r.status_code] = statuses.get(r.status_code, 0) + 1
                     if r.status_code >= 400:
@@ -89,7 +106,7 @@ async def main() -> int:
               f"p99={pct(latencies, 99):.1f}ms")
         print(f"mean={statistics.mean(latencies):.1f}ms")
 
-    await asyncio.sleep(6)  # 等一轮 scrape
+    await asyncio.sleep(6)
     agent_p95 = await prom(
         "histogram_quantile(0.95, sum(rate(agent_turn_seconds_bucket[5m])) by (le))")
     llm_calls = await prom("sum(increase(llm_calls_total[5m]))")

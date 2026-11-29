@@ -10,11 +10,10 @@ from fastapi import APIRouter, Depends, Query
 from fastapi.responses import StreamingResponse
 from prometheus_client import Gauge
 from pydantic import BaseModel, Field
-from sqlalchemy.ext.asyncio import AsyncSession
 
 from shared.auth import Principal, require_principal
 from shared.config import get_settings
-from shared.db import get_session
+from shared.db import session_factory
 from shared.errors import AppError, Code
 from shared.limits import check
 
@@ -71,9 +70,10 @@ async def _agent_state(cid: str, tenant_id: str) -> dict:
 
 
 @router.post("/v1/chat/messages", status_code=201)
-async def send_message(body: SendIn, p: Principal = Depends(require_principal),
-                       db: AsyncSession = Depends(get_session)):
-    await check(db, p.tenant_id, "chat.send", per_minute=30)
+async def send_message(body: SendIn, p: Principal = Depends(require_principal)):
+    # 限流用短会话；不要在整个 agent 调用（最长 90s）期间占着连接池
+    async with session_factory()() as db:
+        await check(db, p.tenant_id, "chat.send", per_minute=30)
     cid = body.conversation_id
     if cid:
         conv = await get_conversation(cid, p.tenant_id)

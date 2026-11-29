@@ -26,5 +26,5 @@ python scripts/verify_features.py
 make load-sse
 python scripts/failure_drill.py
 python scripts/load_idempotency.py A1005
-python bench/bench_chat.py --n 20 --concurrency 5
+python bench/bench_chat.py --n 45 --concurrency 6 --tenants 3
 ```

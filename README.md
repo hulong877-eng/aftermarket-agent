@@ -146,7 +146,7 @@ python scripts/failure_drill.py    # 退款失败 → REFUND_FAILED
 
 python scripts/load_idempotency.py A1005   # 1000 并发同键，断言 1 单 1 退款
 
-python bench/bench_chat.py --n 20 --concurrency 5   # 客户端 QPS/P50/P95/P99
+python bench/bench_chat.py --n 45 --concurrency 6 --tenants 3   # QPS/P50/P95/P99
 
 ```
 
