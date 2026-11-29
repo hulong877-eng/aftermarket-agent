@@ -132,6 +132,8 @@ async def get_order(tenant_id: str, order_no: str) -> dict:
         r = await c.get(f"{_order_url()}/v1/orders/{order_no}", headers=await _svc_headers(tenant_id))
     if r.status_code == 404:
         return {"error": "订单不存在"}
+    if r.status_code >= 500:
+        return {"error": f"订单服务错误 {r.status_code}", "upstream": True}
     if r.status_code >= 400:
         return {"error": f"订单服务错误 {r.status_code}"}
     return r.json()
@@ -144,6 +146,8 @@ async def get_shipment(tenant_id: str, order_no: str) -> dict:
         r = await c.get(f"{_order_url()}/v1/shipments/{order_no}", headers=await _svc_headers(tenant_id))
     if r.status_code == 404:
         return {"error": "暂无物流信息"}
+    if r.status_code >= 500:
+        return {"error": f"物流服务错误 {r.status_code}", "upstream": True}
     if r.status_code >= 400:
         return {"error": f"物流服务错误 {r.status_code}"}
     return r.json()
@@ -186,6 +190,8 @@ async def create_ticket(tenant_id: str, conversation_id: str, order_no: str, typ
             json={"order_no": order_no, "type": type_, "reason": reason},
             headers=headers,
         )
+    if r.status_code >= 500:
+        return {"error": f"建单失败 {r.status_code}: {r.text[:120]}", "upstream": True}
     if r.status_code >= 400:
         return {"error": f"建单失败 {r.status_code}: {r.text[:120]}"}
     return r.json()

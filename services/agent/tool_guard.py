@@ -19,8 +19,16 @@ TOOL_TIMEOUTS: dict[str, float] = {
     "create_ticket": 3.0,
 }
 TOOL_CONCURRENCY = 4
-_SEMS: dict[str, asyncio.Semaphore] = {name: asyncio.Semaphore(TOOL_CONCURRENCY)
-                                       for name in TOOL_TIMEOUTS}
+_SEMS: dict[tuple[str, int], asyncio.Semaphore] = {}
+
+
+def _sem(name: str) -> asyncio.Semaphore:
+    key = (name, id(asyncio.get_running_loop()))
+    sem = _SEMS.get(key)
+    if sem is None:
+        sem = asyncio.Semaphore(TOOL_CONCURRENCY)
+        _SEMS[key] = sem
+    return sem
 
 
 def _timeout_scale() -> float:
@@ -40,7 +48,7 @@ def guarded(name: str) -> Callable[[Callable[..., Awaitable[dict]]], Callable[..
 
     def deco(fn: Callable[..., Awaitable[dict]]) -> Callable[..., Awaitable[dict]]:
         async def wrapper(*args: Any, **kwargs: Any) -> dict:
-            sem = _SEMS[name]
+            sem = _sem(name)
             limit = timeout_for(name)
             try:
                 await asyncio.wait_for(sem.acquire(), timeout=limit)
@@ -68,7 +76,9 @@ def circuit_guarded(
     def deco(fn: Callable[..., Awaitable[dict]]) -> Callable[..., Awaitable[dict]]:
         async def wrapper(*args: Any, **kwargs: Any) -> dict:
             try:
-                return await breaker.call(fn, *args, **kwargs)
+                return await breaker.call(
+                    fn, *args, failure_check=lambda r: bool(r.get("upstream")), **kwargs
+                )
             except CircuitOpen:
                 return {"error": "依赖熔断中", "tool": fn.__name__}
 

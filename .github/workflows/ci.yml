@@ -70,6 +70,10 @@ jobs:
             curl -fsS http://127.0.0.1:3000/api/health >/dev/null && break || sleep 2
           done
           curl -fsS http://127.0.0.1:3000/api/health >/dev/null
+      - name: Worker import check
+        run: |
+          docker compose --project-directory . -f deploy/compose.yml exec -T worker \
+            python -c "import worker.main; print('worker import ok')"
           docker compose --project-directory . -f deploy/compose.yml exec -T gateway \
             python -m scripts.seed
       - name: P0 checks

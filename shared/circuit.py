@@ -114,7 +114,8 @@ class CircuitBreaker:
             result = await fn(*args, **kwargs)
         except CircuitOpen:
             raise
-        except Exception:
+        except BaseException:
+            # 含 CancelledError：探测被 wait_for 取消时必须回 OPEN，否则永久 HALF_OPEN
             await self._failure()
             raise
         if failure_check is not None and failure_check(result):

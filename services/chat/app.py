@@ -13,7 +13,7 @@ from pydantic import BaseModel, Field
 
 from shared.auth import Principal, require_principal
 from shared.config import get_settings
-from shared.db import session_factory
+from shared.db import tenant_session
 from shared.errors import AppError, Code
 from shared.limits import check
 
@@ -84,7 +84,7 @@ async def _agent_post(payload: dict) -> httpx.Response:
 async def send_message(body: SendIn, p: Principal = Depends(require_principal),
                        idempotency_key: str | None = Header(default=None, alias="Idempotency-Key")):
     # 限流用短会话；不要在整个 agent 调用（最长 90s）期间占着连接池
-    async with session_factory()() as db:
+    async with tenant_session(p.tenant_id) as db:
         await check(db, p.tenant_id, "chat.send", per_minute=30,
                     user_id=p.user_id, per_user_per_minute=20)
     cid = body.conversation_id

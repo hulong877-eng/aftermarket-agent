@@ -40,7 +40,7 @@ RUN mkdir -p services && \
     if [ "$SERVICE" = "all" ]; then \
         cp -r /src/services/* services/ && cp -r /src/worker ./worker; \
     elif [ "$SERVICE" = "worker" ]; then \
-        cp -r /src/worker ./worker; \
+        cp -r /src/worker ./worker && cp -r /src/services ./services; \
     elif [ "$SERVICE" = "migrate" ]; then \
         : ; \
     else \

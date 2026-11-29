@@ -50,11 +50,14 @@ async def consume_once() -> bool:
         out = await run_turn(job["conversation_id"], job["tenant_id"],
                              str(row["user_id"]), row["content"])
         async with session_factory()() as db:
-            await db.execute(
+            updated = await db.execute(
                 text("UPDATE chat_jobs SET status = 'DONE', result_message_id = :m, "
-                     "finished_at = now(), updated_at = now(), error = NULL WHERE id = :id"),
+                     "finished_at = now(), updated_at = now(), error = NULL "
+                     "WHERE id = :id AND status = 'RUNNING'"),
                 {"m": out.get("seq"), "id": job["id"]},
             )
+            if updated.rowcount == 0:
+                log.warning("chat job %s finished after reaper; keep FAILED", job["id"])
             await db.commit()
         JOB_DURATION.observe(time.monotonic() - t0)
         return True
