@@ -29,6 +29,16 @@ ON tickets (tenant_id, status, created_at DESC);
 
 为什么是这三列：工单列表的过滤条件是 `tenant_id`（必带）、`status`（可选）、排序是 `created_at DESC`；前缀匹配过滤，尾部匹配排序，避免额外 Sort。
 
+边界：该索引主要优化“带 status”的列表查询；`status=None` 时只按 `tenant_id + created_at DESC` 排序，需要另评估 `(tenant_id, created_at DESC)` 索引，当前未创建。
+
+## 1.1 复跑
+
+```bash
+docker exec -i aftermarket-postgres-1 psql -U app -d aftermarket < scripts/db_perf.sql
+```
+
+脚本会生成 10 万行临时表、跑四组 `EXPLAIN ANALYZE`，最后删除临时表。
+
 ## 2. 深分页
 
 | 方式 | 扫描行数 | 执行时间 |

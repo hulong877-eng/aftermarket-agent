@@ -81,10 +81,29 @@ def metrics_response() -> Response:
     return Response(generate_latest(), media_type=CONTENT_TYPE_LATEST)
 
 
+class SpanStatusMiddleware(BaseHTTPMiddleware):
+    """把 HTTP 状态码写进 span，trace 里能直接看到 5xx。"""
+
+    async def dispatch(self, request, call_next):
+        response = await call_next(request)
+        try:
+            from opentelemetry import trace
+
+            span = trace.get_current_span()
+            if span is not None and span.is_recording():
+                span.set_attribute("http.status_code", response.status_code)
+                if response.status_code >= 500:
+                    span.set_attribute("error", True)
+        except Exception:  # noqa: BLE001 - 观测失败不影响响应
+            pass
+        return response
+
+
 def install(app: FastAPI, service: str) -> None:
     app.add_middleware(ContextMiddleware, service=service)
     app.add_api_route("/metrics", lambda: metrics_response(), methods=["GET"], include_in_schema=False)
     install_tracing(app, service)
+    app.add_middleware(SpanStatusMiddleware)
 
 
 def install_tracing(app: FastAPI, service: str) -> None:

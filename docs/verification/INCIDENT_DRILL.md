@@ -68,8 +68,8 @@ GET /v1/orders/A1001 → 200
 
 ## 后续改进
 
-1. 给 order span 加 `http.status_code` tag，trace 里直接看到 5xx
-2. 5xx 告警改成“5 分钟错误数 > 5”与“比例 > 5%”双条件，低流量下不失效
+1. 已补：`SpanStatusMiddleware` 给 span 写 `http.status_code`，5xx 同时打 `error=true`
+2. 已补：新增 `5xx-error-count` 告警（5 分钟错误数 > 5），与比例告警并存
 3. 已补 `stream_pending_messages` 指标与“积压 > 100 持续 5 分钟”告警
 4. 已补 `refund_results_total{status}` 计数与“失败率 > 5%”告警
 5. SSE 连接数已有 Gauge（`sse_connections`），但没有按实例维度做容量告警

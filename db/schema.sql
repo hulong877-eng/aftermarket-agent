@@ -285,3 +285,18 @@ CREATE TABLE reconciliation_issues (
     status text NOT NULL DEFAULT 'OPEN' CHECK (status IN ('OPEN','AUTO_FIXED','MANUAL','IGNORED')),
     created_at timestamptz NOT NULL DEFAULT now()
 );
+
+
+CREATE TABLE IF NOT EXISTS payment_callbacks (
+    id          uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    tenant_id   uuid NOT NULL REFERENCES tenants(id),
+    event_id    text NOT NULL,
+    refund_id   uuid NOT NULL REFERENCES refunds(id),
+    version     int  NOT NULL,
+    status      text NOT NULL,
+    created_at  timestamptz NOT NULL DEFAULT now(),
+    UNIQUE (tenant_id, event_id)
+);
+CREATE INDEX IF NOT EXISTS idx_payment_callbacks_refund ON payment_callbacks(refund_id);
+CREATE INDEX IF NOT EXISTS idx_tickets_tenant_status_created
+    ON tickets (tenant_id, status, created_at DESC);

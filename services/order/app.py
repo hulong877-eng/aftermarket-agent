@@ -7,6 +7,7 @@ import json
 import os
 import time
 import uuid
+from datetime import date
 
 from fastapi import APIRouter, Depends, Header, Query, Request
 from pydantic import BaseModel
@@ -32,6 +33,10 @@ class ChaosIn(BaseModel):
 class NewOrderIn(BaseModel):
     amount: float
     status: str = "DELIVERED"
+
+
+def _valid_internal(token: str) -> bool:
+    return hmac.compare_digest(token, get_settings().internal_token)
 
 
 def _ensure_demo() -> None:
@@ -147,7 +152,7 @@ async def create_refund(
     x_tenant_id: str = Header(alias="X-Tenant-Id"),
     db: AsyncSession = Depends(get_session),
 ):
-    if x_internal_token != get_settings().internal_token:
+    if not _valid_internal(x_internal_token):
         raise AppError(Code.UNAUTHORIZED, "内部令牌无效")
 
     existing = (
@@ -194,8 +199,12 @@ async def list_refunds(
     x_tenant_id: str = Header(alias="X-Tenant-Id"),
     db: AsyncSession = Depends(get_session),
 ):
-    if x_internal_token != get_settings().internal_token:
+    if not _valid_internal(x_internal_token):
         raise AppError(Code.UNAUTHORIZED, "内部令牌无效")
+    try:
+        day_value = date.fromisoformat(day) if day else None
+    except ValueError as e:
+        raise AppError(Code.INVALID_ARGUMENT, "day 必须是 YYYY-MM-DD") from e
     rows = (
         await db.execute(
             text(
@@ -203,7 +212,7 @@ async def list_refunds(
                 "WHERE tenant_id = :t AND created_at::date = COALESCE(CAST(:d AS date), CURRENT_DATE) "
                 "ORDER BY created_at DESC LIMIT 500"
             ),
-            {"t": x_tenant_id, "d": day},
+            {"t": x_tenant_id, "d": day_value},
         )
     ).mappings().all()
     return {"items": [dict(r) for r in rows]}

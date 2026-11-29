@@ -174,3 +174,37 @@ groups:
               type: math
               expression: $A > 0.05
               refId: B
+
+      - uid: 5xx-error-count
+        title: 5xx 错误数超过阈值
+        condition: B
+        for: 5m
+        noDataState: OK
+        execErrState: Error
+        labels:
+          severity: warning
+          service: aftermarket
+        annotations:
+          summary: 5 分钟 5xx 数量超过 5
+          description: 低流量下比例告警不敏感，用错误计数兜底。当前 {{ $values.A }}。
+        data:
+          - refId: A
+            datasourceUid: prometheus
+            relativeTimeRange:
+              from: 600
+              to: 0
+            model:
+              editorMode: code
+              expr: sum(increase(http_requests_total{status=~"5.."}[5m]))
+              instant: true
+              legendFormat: errors
+              refId: A
+          - refId: B
+            datasourceUid: __expr__
+            relativeTimeRange:
+              from: 600
+              to: 0
+            model:
+              type: math
+              expression: $A > 5
+              refId: B

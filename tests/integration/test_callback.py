@@ -102,6 +102,14 @@ def test_callback_signature_dedupe_and_ordering():
         dup = _callback(c, tenant, payload)
         assert dup.status_code == 200 and dup.json().get("deduped") is True, dup.text
 
-        stale_body = payload.replace(b'"version":2', b'"version":1')
+        stale_event = f"evt-stale-{uuid.uuid4()}"
+        stale_body = (f'{{"event_id":"{stale_event}","refund_id":"{refund_id}",'
+                      '"status":"SUCCESS","version":1}').encode()
         stale = _callback(c, tenant, stale_body)
         assert stale.status_code == 200 and stale.json().get("stale") is True, stale.text
+
+        newer_event = f"evt-new-{uuid.uuid4()}"
+        newer_body = (f'{{"event_id":"{newer_event}","refund_id":"{refund_id}",'
+                      '"status":"SUCCESS","version":3}').encode()
+        newer = _callback(c, tenant, newer_body)
+        assert newer.status_code == 200 and newer.json().get("applied") is True, newer.text

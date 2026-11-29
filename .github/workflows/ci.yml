@@ -15,7 +15,7 @@ jobs:
       - name: Install core deps
         run: |
           python -m pip install -U pip
-          pip install -r requirements-core.txt pytest pytest-asyncio fakeredis ruff pip-audit
+          pip install -r requirements-core.txt pytest pytest-asyncio fakeredis ruff pip-audit pyyaml
       - name: Lint
         run: ruff check .
       - name: Unit tests
@@ -28,6 +28,8 @@ jobs:
           node --check web/chat.js
           node --check web/admin.js
           python scripts/check_frontend.py
+      - name: Observability config
+        run: python scripts/check_observability.py
 
   compose:
     runs-on: ubuntu-latest
@@ -57,11 +59,16 @@ jobs:
           docker compose --project-directory . -f deploy/compose.yml up -d --build postgres redis
           docker compose --project-directory . -f deploy/compose.yml run --rm --build migrate
           docker compose --project-directory . -f deploy/compose.yml up -d --build \
-            gateway chat agent ticket order worker knowledge nginx
+            gateway chat agent ticket order worker knowledge nginx prometheus grafana
           for i in $(seq 1 30); do
             curl -fsS http://127.0.0.1:8080/healthz && break || sleep 2
           done
           curl -fsS http://127.0.0.1:8080/healthz >/dev/null
+          curl -fsS http://127.0.0.1:9090/-/healthy >/dev/null
+          for i in $(seq 1 30); do
+            curl -fsS http://127.0.0.1:3000/api/health >/dev/null && break || sleep 2
+          done
+          curl -fsS http://127.0.0.1:3000/api/health >/dev/null
           docker compose --project-directory . -f deploy/compose.yml exec -T gateway \
             python -m scripts.seed
       - name: P0 checks
