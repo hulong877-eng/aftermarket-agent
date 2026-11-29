@@ -19,6 +19,7 @@ from shared.db import get_session
 from shared.errors import AppError, Code
 from shared.events import enqueue
 from shared.idempotency import begin, finish
+from shared.limits import check
 
 router = APIRouter(tags=["ticket"])
 
@@ -134,6 +135,9 @@ async def create_ticket(
     db: AsyncSession = Depends(get_session),
 ):
     endpoint = "POST /v1/tickets"
+    await check(db, p.tenant_id, "ticket.create", per_minute=20,
+                user_id=p.user_id, per_user_per_minute=10,
+                dedupe_key=idempotency_key)
     payload = body.model_dump()
     replay = await begin(db, p.tenant_id, idempotency_key, endpoint, payload)
     if replay is not None:

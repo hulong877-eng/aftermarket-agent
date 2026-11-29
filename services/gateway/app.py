@@ -21,7 +21,7 @@ from shared.auth import Principal, create_access_token, hash_password, require_p
 from shared.config import get_settings
 from shared.db import get_session
 from shared.errors import AppError, Code
-from shared.limits import check
+from shared.limits import check, check_ip
 
 router = APIRouter(tags=["auth"])
 log = logging.getLogger("gateway")
@@ -217,6 +217,7 @@ async def guest(request: Request, db: AsyncSession = Depends(get_session)):
 
 @router.post("/v1/auth/login", response_model=TokenOut)
 async def login(body: LoginIn, request: Request, db: AsyncSession = Depends(get_session)):
+    await check_ip(_client_ip(request), "auth.login", per_minute=10)
     row = (
         await db.execute(
             text(

@@ -83,7 +83,8 @@ async def _agent_post(payload: dict) -> httpx.Response:
 async def send_message(body: SendIn, p: Principal = Depends(require_principal)):
     # 限流用短会话；不要在整个 agent 调用（最长 90s）期间占着连接池
     async with session_factory()() as db:
-        await check(db, p.tenant_id, "chat.send", per_minute=30)
+        await check(db, p.tenant_id, "chat.send", per_minute=30,
+                    user_id=p.user_id, per_user_per_minute=20)
     cid = body.conversation_id
     if cid:
         conv = await get_conversation(cid, p.tenant_id)
