@@ -55,6 +55,7 @@ services:
       dockerfile: Dockerfile
       args:
         SERVICE: migrate
+        PIP_INDEX_URL: ${PIP_INDEX_URL:-https://mirrors.aliyun.com/pypi/simple}
     image: aftermarket-migrate:dev
     env_file: &id001
     - .env
@@ -83,6 +84,7 @@ services:
       dockerfile: Dockerfile
       args:
         SERVICE: gateway
+        PIP_INDEX_URL: ${PIP_INDEX_URL:-https://mirrors.aliyun.com/pypi/simple}
     image: aftermarket-gateway:dev
     env_file: *id001
     environment:
@@ -116,6 +118,7 @@ services:
       dockerfile: Dockerfile
       args:
         SERVICE: chat
+        PIP_INDEX_URL: ${PIP_INDEX_URL:-https://mirrors.aliyun.com/pypi/simple}
     image: aftermarket-chat:dev
     env_file: *id001
     environment:
@@ -136,6 +139,7 @@ services:
       dockerfile: Dockerfile
       args:
         SERVICE: agent
+        PIP_INDEX_URL: ${PIP_INDEX_URL:-https://mirrors.aliyun.com/pypi/simple}
     image: aftermarket-agent:dev
     env_file: *id001
     environment:
@@ -166,6 +170,7 @@ services:
       dockerfile: Dockerfile
       args:
         SERVICE: ticket
+        PIP_INDEX_URL: ${PIP_INDEX_URL:-https://mirrors.aliyun.com/pypi/simple}
     image: aftermarket-ticket:dev
     env_file: *id001
     environment:
@@ -184,6 +189,7 @@ services:
       dockerfile: Dockerfile
       args:
         SERVICE: order
+        PIP_INDEX_URL: ${PIP_INDEX_URL:-https://mirrors.aliyun.com/pypi/simple}
     image: aftermarket-order:dev
     env_file: *id001
     environment:
@@ -205,6 +211,7 @@ services:
       dockerfile: Dockerfile
       args:
         SERVICE: knowledge
+        PIP_INDEX_URL: ${PIP_INDEX_URL:-https://mirrors.aliyun.com/pypi/simple}
     image: aftermarket-knowledge:dev
     env_file: *id001
     environment:
@@ -236,6 +243,7 @@ services:
       dockerfile: Dockerfile
       args:
         SERVICE: worker
+        PIP_INDEX_URL: ${PIP_INDEX_URL:-https://mirrors.aliyun.com/pypi/simple}
     image: aftermarket-worker:dev
     env_file: *id001
     environment:

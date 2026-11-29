@@ -31,6 +31,7 @@ jobs:
       GRAFANA_PASSWORD: ci-grafana
       DEMO_MODE: "1"
       LLM_MOCK: "1"
+      PIP_INDEX_URL: https://pypi.org/simple
     steps:
       - uses: actions/checkout@v4
       - name: Prepare .env
