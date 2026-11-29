@@ -52,22 +52,32 @@ def test_small_refund_reaches_refunded():
 
 
 def test_refund_failure_marks_failed():
-    """order 持续 503 → worker 重试耗尽 → 工单 REFUND_FAILED（不是卡在 APPROVED）。"""
+    """order 持续 503 → worker 重试耗尽 → 工单 REFUND_FAILED（不是卡在 APPROVED）。
+
+    先建 899 元工单进入 WAIT_APPROVAL，再注入故障，最后审批触发退款，
+    避免 chaos 影响建单/审批前的订单查询。
+    """
     with httpx.Client(timeout=15) as c, httpx.Client(base_url=ADMIN, timeout=10) as admin:
         demo = _token(c, "demo@example.com", "demo12345")
         admin_h = _token(c, "admin@example.com", "admin12345")
+        boss = _token(c, "boss@example.com", "boss12345")
+
+        order = admin.post("/admin/orders", json={"amount": 899.0}, headers=admin_h)
+        assert order.status_code == 201, order.text
+        order_no = order.json()["order_no"]
+
+        r = c.post(f"{BASE}/v1/tickets",
+                   json={"order_no": order_no, "type": "refund", "reason": "E2E 失败演练"},
+                   headers={**demo, "Idempotency-Key": f"e2e-fail-{time.time()}"})
+        assert r.status_code == 201, r.text
+        assert r.json()["status"] == "WAIT_APPROVAL", r.text
+        ticket_id = r.json()["ticket_id"]
 
         admin.post("/admin/chaos", json={"mode": "error", "duration": 120}, headers=admin_h)
         try:
-            order = admin.post("/admin/orders", json={"amount": 29.9}, headers=admin_h)
-            assert order.status_code == 201, order.text
-            order_no = order.json()["order_no"]
-
-            r = c.post(f"{BASE}/v1/tickets",
-                       json={"order_no": order_no, "type": "refund", "reason": "E2E 失败演练"},
-                       headers={**demo, "Idempotency-Key": f"e2e-fail-{time.time()}"})
-            assert r.status_code == 201, r.text
-            ticket_id = r.json()["ticket_id"]
+            approve = c.post(f"{BASE}/v1/tickets/{ticket_id}/approve",
+                             json={"decision": "approve", "note": "演练"}, headers=boss)
+            assert approve.status_code == 200, approve.text
 
             deadline = time.time() + 60
             status = ""

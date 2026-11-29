@@ -4,7 +4,6 @@ from __future__ import annotations
 import asyncio
 import uuid
 
-import chromadb
 from sqlalchemy import text
 
 from shared.config import get_settings
@@ -18,6 +17,8 @@ _client = None
 
 
 def _chroma():
+    import chromadb
+
     global _client
     if _client is None:
         url = get_settings().chroma_url.removeprefix("http://")
