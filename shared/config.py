@@ -22,6 +22,7 @@ class Settings(BaseSettings):
     log_level: str = "INFO"
     request_timeout_s: float = 30.0
     internal_token: str = Field(min_length=32)
+    payment_mock_secret: str = Field(min_length=16)
     order_url: str = "http://order:8000"
     ticket_url: str = "http://ticket:8000"
     chroma_url: str = "http://chroma:8000"

@@ -10,6 +10,7 @@ import time
 
 import httpx
 import redis.asyncio as aioredis
+from prometheus_client import Counter, Gauge, start_http_server
 from sqlalchemy import text
 
 from shared.config import get_settings
@@ -21,6 +22,8 @@ STREAM = "stream:events"
 GROUP = "worker"
 CONSUMER = os.environ.get("HOSTNAME", "w1")
 DEAD = "stream:dead"
+REFUNDS = Counter("refund_results_total", "refund results", ["status"])
+PENDING = Gauge("stream_pending_messages", "pending messages in stream:events")
 
 
 class NonRetryable(Exception):
@@ -47,6 +50,7 @@ async def handle_refund(http: httpx.AsyncClient, ev: dict) -> None:
         raise NonRetryable(f"order refund {r.status_code}: {r.text[:200]}")
     r.raise_for_status()
     result = r.json()
+    REFUNDS.labels(str(result.get("status", "UNKNOWN"))).inc()
     r = await http.post(
         f"{s.ticket_url}/internal/tickets/{ticket_id}/refund-result",
         json={"status": result["status"], "refund_id": result["refund_id"]},
@@ -104,6 +108,7 @@ async def mark_refund_failed(http: httpx.AsyncClient, ev: dict, error: str) -> N
             headers={"X-Internal-Token": s.internal_token, "X-Tenant-Id": ev["tenant_id"]},
             timeout=5.0,
         )
+        REFUNDS.labels("FAILED").inc()
         log.info("marked ticket %s REFUND_FAILED", ev["payload"]["ticket_id"])
     except Exception:
         log.exception("mark refund failed error")
@@ -191,14 +196,23 @@ async def main() -> None:
         except Exception:
             pass
 
+    start_http_server(int(os.environ.get("WORKER_METRICS_PORT", "9101")))
     log.info("worker started")
     last_reclaim = 0.0
+    last_pending = 0.0
     async with httpx.AsyncClient(timeout=5.0) as http:
         while not stop.is_set():
             now = time.monotonic()
             if now - last_reclaim > 30:
                 await reclaim(r, http)
                 last_reclaim = now
+            if now - last_pending > 15:
+                try:
+                    info = await r.xpending(STREAM, GROUP)
+                    PENDING.set(int(info.get("pending", 0)) if isinstance(info, dict) else int(info[0]))
+                except Exception:  # noqa: BLE001 - 指标失败不影响消费
+                    pass
+                last_pending = now
             try:
                 resp = await r.xreadgroup(GROUP, CONSUMER, {STREAM: ">"}, count=10, block=1000)
             except Exception as e:

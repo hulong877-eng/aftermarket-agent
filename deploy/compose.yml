@@ -198,6 +198,7 @@ services:
         is required}@postgres:5432/aftermarket
       REDIS_URL: redis://redis:6379/0
       DEMO_MODE: ${DEMO_MODE:-0}
+      PAYMENT_MOCK_SECRET: ${PAYMENT_MOCK_SECRET:?PAYMENT_MOCK_SECRET is required}
     depends_on: *id002
     restart: unless-stopped
     healthcheck: *id003
@@ -270,6 +271,8 @@ services:
     - worker.main
     mem_limit: 256m
     cpus: 0.5
+    expose:
+    - '9101'
   prometheus:
     image: prom/prometheus:v2.54.1
     volumes:

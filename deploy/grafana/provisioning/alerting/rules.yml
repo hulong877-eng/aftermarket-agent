@@ -106,3 +106,71 @@ groups:
               type: math
               expression: $A > 20
               refId: B
+
+      - uid: stream-pending-backlog
+        title: 事件队列积压
+        condition: B
+        for: 5m
+        noDataState: OK
+        execErrState: Error
+        labels:
+          severity: warning
+          service: aftermarket
+        annotations:
+          summary: stream:events pending 超过 100
+          description: 当前 pending {{ $values.A }}，检查 worker 消费与下游退款接口。
+        data:
+          - refId: A
+            datasourceUid: prometheus
+            relativeTimeRange:
+              from: 600
+              to: 0
+            model:
+              editorMode: code
+              expr: stream_pending_messages
+              instant: true
+              legendFormat: pending
+              refId: A
+          - refId: B
+            datasourceUid: __expr__
+            relativeTimeRange:
+              from: 600
+              to: 0
+            model:
+              type: math
+              expression: $A > 100
+              refId: B
+
+      - uid: refund-failure-rate
+        title: 退款失败率过高
+        condition: B
+        for: 5m
+        noDataState: OK
+        execErrState: Error
+        labels:
+          severity: warning
+          service: aftermarket
+        annotations:
+          summary: 退款失败率超过 5%
+          description: 最近 5 分钟失败率 {{ $values.A }}，检查 order 与支付渠道。
+        data:
+          - refId: A
+            datasourceUid: prometheus
+            relativeTimeRange:
+              from: 600
+              to: 0
+            model:
+              editorMode: code
+              expr: sum(rate(refund_results_total{status="FAILED"}[5m])) / clamp_min(sum(rate(refund_results_total[5m])), 0.001)
+              instant: true
+              legendFormat: rate
+              refId: A
+          - refId: B
+            datasourceUid: __expr__
+            relativeTimeRange:
+              from: 600
+              to: 0
+            model:
+              type: math
+              expression: $A > 0.05
+              refId: B

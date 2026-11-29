@@ -38,6 +38,7 @@ jobs:
       DEMO_MODE: "1"
       LLM_MOCK: "1"
       PIP_INDEX_URL: https://pypi.org/simple
+      PAYMENT_MOCK_SECRET: ci-payment-secret-0123456789
     steps:
       - uses: actions/checkout@v4
       - name: Prepare .env
@@ -47,6 +48,7 @@ jobs:
           sed -i "s|^INTERNAL_TOKEN=.*|INTERNAL_TOKEN=ci-internal-token-0123456789-abcdef|" .env
           sed -i "s|^POSTGRES_PASSWORD=.*|POSTGRES_PASSWORD=ci-password|" .env
           sed -i "s|^GRAFANA_PASSWORD=.*|GRAFANA_PASSWORD=ci-grafana|" .env
+          sed -i "s|^PAYMENT_MOCK_SECRET=.*|PAYMENT_MOCK_SECRET=ci-payment-secret-0123456789|" .env
       - name: Compose config
         run: docker compose --project-directory . -f deploy/compose.yml config -q
       - name: Build and migrate

@@ -136,6 +136,7 @@ CREATE TABLE refunds (
     provider_ref text,
     error        text,
     attempts     int NOT NULL DEFAULT 0,
+    callback_version int NOT NULL DEFAULT 0,
     created_at   timestamptz NOT NULL DEFAULT now(),
     updated_at   timestamptz NOT NULL DEFAULT now(),
     UNIQUE (tenant_id, idem_key)

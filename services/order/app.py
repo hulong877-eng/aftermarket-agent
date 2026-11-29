@@ -2,11 +2,13 @@
 from __future__ import annotations
 
 import asyncio
+import hmac
+import json
 import os
 import time
 import uuid
 
-from fastapi import APIRouter, Depends, Header, Query
+from fastapi import APIRouter, Depends, Header, Query, Request
 from pydantic import BaseModel
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -15,6 +17,7 @@ from shared.auth import Principal, require_principal, require_role
 from shared.config import get_settings
 from shared.db import get_session
 from shared.errors import AppError, Code
+from shared.webhook import should_apply, verify
 
 router = APIRouter(tags=["order"])
 
@@ -204,3 +207,70 @@ async def list_refunds(
         )
     ).mappings().all()
     return {"items": [dict(r) for r in rows]}
+
+
+class MockCallbackIn(BaseModel):
+    event_id: str
+    refund_id: str
+    status: str
+    version: int = 1
+
+
+@router.post("/internal/payments/mock-callback")
+async def mock_payment_callback(
+    request: Request,
+    x_signature: str | None = Header(default=None, alias="X-Signature"),
+    x_timestamp: str | None = Header(default=None, alias="X-Timestamp"),
+    x_internal_token: str = Header(alias="X-Internal-Token"),
+    x_tenant_id: str = Header(alias="X-Tenant-Id"),
+    db: AsyncSession = Depends(get_session),
+):
+    """mock 支付回调：HMAC 验签、5 分钟时间窗、event_id 去重、version 乱序丢弃。"""
+    if not hmac.compare_digest(x_internal_token, get_settings().internal_token):
+        raise AppError(Code.UNAUTHORIZED, "内部令牌无效")
+    raw = await request.body()
+    if not verify(get_settings().payment_mock_secret, x_timestamp, raw, x_signature):
+        raise AppError(Code.UNAUTHORIZED, "签名或时间戳无效")
+    try:
+        body = MockCallbackIn(**json.loads(raw))
+    except (ValueError, TypeError) as e:
+        raise AppError(Code.INVALID_ARGUMENT, "回调体不合法") from e
+    if body.status not in {"SUCCESS", "FAILED"}:
+        raise AppError(Code.INVALID_ARGUMENT, "status 必须是 SUCCESS/FAILED")
+
+    inserted = await db.execute(
+        text(
+            "INSERT INTO payment_callbacks (tenant_id, event_id, refund_id, version, status) "
+            "VALUES (:t, :e, :r, :v, :s) "
+            "ON CONFLICT (tenant_id, event_id) DO NOTHING RETURNING id"
+        ),
+        {"t": x_tenant_id, "e": body.event_id, "r": body.refund_id,
+         "v": body.version, "s": body.status},
+    )
+    if inserted.first() is None:
+        await db.commit()
+        return {"deduped": True, "event_id": body.event_id}
+
+    row = (
+        await db.execute(
+            text("SELECT status, callback_version FROM refunds "
+                 "WHERE id = :id AND tenant_id = :t FOR UPDATE"),
+            {"id": body.refund_id, "t": x_tenant_id},
+        )
+    ).mappings().first()
+    if row is None:
+        await db.rollback()
+        raise AppError(Code.NOT_FOUND, "退款不存在")
+
+    if not should_apply(body.version, int(row["callback_version"] or 0)):
+        await db.commit()
+        return {"stale": True, "current_version": row["callback_version"],
+                "incoming_version": body.version}
+
+    await db.execute(
+        text("UPDATE refunds SET status = :s, callback_version = :v, updated_at = now() "
+             "WHERE id = :id AND tenant_id = :t"),
+        {"s": body.status, "v": body.version, "id": body.refund_id, "t": x_tenant_id},
+    )
+    await db.commit()
+    return {"applied": True, "status": body.status, "version": body.version}

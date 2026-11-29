@@ -12,6 +12,9 @@
 | [M7_VERIFICATION.md](M7_VERIFICATION.md) | OTel trace、TLS、收尾 | 14 spans / 2 services；HTTPS 通过 |
 | [M8_FIXES.md](M8_FIXES.md) | 镜像拆分、限流配额、审计、对账、令牌轮换 | 429 限流；AUTO_FIXED 对账；refresh 重用吊销 |
 | [M9_TRACE_ALERTS.md](M9_TRACE_ALERTS.md) | trace 关联、告警规则、模型网关韧性 | 3 条告警；token 预算测试；RLS 方案（未实现） |
+| [CALLBACK.md](CALLBACK.md) | mock 支付回调：验签、时间窗、去重、乱序 | 4 个单测 + 1 个 E2E |
+| [DB_PERF.md](DB_PERF.md) | 索引前后、深分页、连接池 | 38.5ms → 0.14ms；offset 12.4ms vs keyset 0.09ms |
+| [INCIDENT_DRILL.md](INCIDENT_DRILL.md) | order 503 的监控/trace/恢复演练 | 503、traceID、147ms span、恢复 200 |
 
 ## 复跑入口
 

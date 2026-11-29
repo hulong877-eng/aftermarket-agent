@@ -70,7 +70,7 @@
 
 ```bash
 
-cp .env.example .env      # 填 JWT_SECRET / INTERNAL_TOKEN / POSTGRES_PASSWORD / GRAFANA_PASSWORD / DEEPSEEK_API_KEY
+cp .env.example .env      # 填 JWT / INTERNAL / POSTGRES / GRAFANA / PAYMENT_MOCK / DEEPSEEK 六项
 
 make up                   # 构建并启动 14 个常驻容器（migrate 是一次性 job，仅 HTTP）
 
@@ -158,7 +158,7 @@ python scripts/failure_drill.py    # 退款失败 → REFUND_FAILED
 
 ## 范围与边界
 
-**做**：单机 Docker Compose、6 服务 + worker、多租户、幂等与审批、gRPC 检索、SSE、可观测、故障降级。
+**做**：单机 Docker Compose、6 服务 + worker、多租户、幂等与审批、gRPC 检索、SSE、支付回调验签/去重/乱序、可观测、故障降级。
 
 **不做（明确）**：K8s、物理分库、多供应商模型路由、附件上传、token 级流式、OIDC/SSO。
 

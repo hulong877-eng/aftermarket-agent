@@ -3,6 +3,11 @@ global:
   evaluation_interval: 5s
 
 scrape_configs:
+  - job_name: worker
+    metrics_path: /metrics
+    static_configs:
+      - targets: ["worker:9101"]
+
   - job_name: aftermarket
     metrics_path: /metrics
     static_configs:

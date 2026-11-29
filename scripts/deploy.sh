@@ -40,12 +40,15 @@ docker compose version >/dev/null 2>&1 || die "缺少 docker compose 插件：ap
 # ---------- 3. 配置检查 ----------
 [ -f .env ] || die "缺少 .env：cp .env.example .env 并填入真实密钥"
 chmod 600 .env
-for key in JWT_SECRET INTERNAL_TOKEN POSTGRES_PASSWORD GRAFANA_PASSWORD DEEPSEEK_API_KEY; do
+for key in JWT_SECRET INTERNAL_TOKEN POSTGRES_PASSWORD GRAFANA_PASSWORD PAYMENT_MOCK_SECRET DEEPSEEK_API_KEY; do
   val=$(grep -E "^${key}=" .env | head -1 | cut -d= -f2-)
   [ -n "$val" ] || die ".env 缺少 ${key}"
   case "$key" in
     JWT_SECRET|INTERNAL_TOKEN)
       [ ${#val} -ge 32 ] || die "${key} 至少 32 字符"
+      ;;
+    PAYMENT_MOCK_SECRET)
+      [ ${#val} -ge 16 ] || die "${key} 至少 16 字符"
       ;;
   esac
   if echo "$val" | grep -qi '^change_me'; then
