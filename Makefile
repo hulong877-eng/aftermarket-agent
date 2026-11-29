@@ -79,7 +79,10 @@ fmt:
 audit:
 	@$(PY) -m pip_audit --version >/dev/null 2>&1 || { echo "pip-audit 未安装：pip install pip-audit"; exit 1; }
 	@$(PY) -m pip_audit -r requirements-core.txt
-	@$(PY) -m pip_audit -r requirements-knowledge.txt --no-deps
+	@# chromadb 1.5.9 有 4 个上游未修复的 PYSEC，Chroma 仅容器内网访问，风险接受（见 docs/SECURITY.md）
+	@$(PY) -m pip_audit -r requirements-knowledge.txt --no-deps \
+		--ignore-vuln PYSEC-2026-311 --ignore-vuln PYSEC-2026-3813 \
+		--ignore-vuln PYSEC-2026-3814 --ignore-vuln PYSEC-2026-3815
 
 clean:
 	$(COMPOSE) down -v
