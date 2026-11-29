@@ -105,7 +105,7 @@ jobs:
         env:
           CHAT_ASYNC: "1"
         run: |
-          docker compose --project-directory . -f deploy/compose.yml up -d chat nginx
+          docker compose --project-directory . -f deploy/compose.yml up -d chat worker nginx
           for i in $(seq 1 30); do
             code=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8080/healthz || true)
             [ "$code" = "200" ] && break || sleep 2
