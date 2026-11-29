@@ -115,7 +115,7 @@ jobs:
         env:
           CHAT_ASYNC: "0"
         run: |
-          docker compose --project-directory . -f deploy/compose.yml up -d chat nginx
+          docker compose --project-directory . -f deploy/compose.yml up -d chat worker nginx
           for i in $(seq 1 30); do
             docker compose --project-directory . -f deploy/compose.yml exec -T chat \
               python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz')" \
