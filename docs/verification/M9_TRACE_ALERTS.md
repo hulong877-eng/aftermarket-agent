@@ -40,17 +40,17 @@
 
 ## 四、Postgres RLS（已实现，范围有限）
 
-迁移 `0007` 已落地：
+迁移 `0007`（资金三表）与 `0010/0011`（订单、物流、最小权限）已落地：
 
 1. 创建非超级用户角色 `app_rw`，授予表/序列权限
-2. 对 `tickets`、`approvals`、`refunds` 启用 RLS
+2. 对 `tickets`、`approvals`、`refunds`、`orders`、`shipments` 启用 RLS
 3. 策略：`USING (tenant_id = current_setting('app.tenant_id', true)::uuid)`
-4. ticket 服务连接串使用 `app_rw`；迁移仍用 owner
+4. ticket / order 服务连接串使用 `app_rw`；迁移仍用 owner；`app_rw` 只保留资金链路表的权限
 5. `get_session` 在事务开头 `SET LOCAL app.tenant_id`；缺 GUC 时不回退
 
-验收：`make rls-check`（以 `app_rw` 运行时连接）验证跨租户 0 行、无 GUC 0 行、跨租户插入被拒。
+验收：`make rls-check`（以 `app_rw` 运行时连接）验证：三张表跨租户 0 行、无 GUC 0 行、跨租户写入被拒、`app_rw` 读 `users` 被拒。
 
-边界：其余表仍是应用层过滤，不是全库 RLS。
+边界：`conversations / messages / documents / chunks` 仍是应用层过滤，不是全库 RLS。
 
 ## 五、测试与回归
 

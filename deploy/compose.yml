@@ -194,8 +194,7 @@ services:
     env_file: *id001
     environment:
       APP_MODE: order
-      DATABASE_URL: postgresql+asyncpg://app:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD
-        is required}@postgres:5432/aftermarket
+      DATABASE_URL: postgresql+asyncpg://app_rw:${POSTGRES_PASSWORD}@postgres:5432/aftermarket
       REDIS_URL: redis://redis:6379/0
       DEMO_MODE: ${DEMO_MODE:-0}
       PAYMENT_MOCK_SECRET: ${PAYMENT_MOCK_SECRET:?PAYMENT_MOCK_SECRET is required}

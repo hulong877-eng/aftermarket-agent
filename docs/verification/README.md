@@ -11,7 +11,7 @@
 | [M6_VERIFICATION.md](M6_VERIFICATION.md) | 指标、面板、压测、故障演练 | 历史手工压测 100/100 SSE、P95 1.52s（非 CI 门禁） |
 | [M7_VERIFICATION.md](M7_VERIFICATION.md) | OTel trace、HTTP 收口 | 14 spans / 2 services；HTTP only（TLS 已移除） |
 | [M8_FIXES.md](M8_FIXES.md) | 镜像拆分、限流配额、审计、对账、令牌轮换 | 429 限流；AUTO_FIXED 对账；refresh 重用吊销 |
-| [M9_TRACE_ALERTS.md](M9_TRACE_ALERTS.md) | trace 关联、告警规则、模型网关韧性 | 6 条告警（配置静态检查）；RLS 仅 tickets/approvals/refunds |
+| [M9_TRACE_ALERTS.md](M9_TRACE_ALERTS.md) | trace 关联、告警规则、模型网关韧性 | 6 条告警（配置静态检查）；RLS 覆盖 tickets/approvals/refunds/orders/shipments |
 | [CALLBACK.md](CALLBACK.md) | mock 支付回调：验签、时间窗、去重、乱序 | 4 个单测 + 1 个 E2E |
 | [DB_PERF.md](DB_PERF.md) | 索引前后、深分页、连接池 | 38.5ms → 0.14ms；offset 12.4ms vs keyset 0.09ms |
 | [INCIDENT_DRILL.md](INCIDENT_DRILL.md) | order 503 的监控/trace/恢复演练 | 503、traceID、span `http.status_code=503`、恢复 200 |

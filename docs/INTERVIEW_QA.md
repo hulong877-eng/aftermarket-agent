@@ -47,9 +47,11 @@
 
 ## 4. 多租户隔离，数据库层怎么兜底？
 
-**答（现状）**：全表 `tenant_id`，查询显式带租户条件，跨租户返回 404；知识库按 metadata 过滤。
+**答（现状）**：全表 `tenant_id`，查询显式带租户条件，跨租户返回 404；
+资金链路（tickets/approvals/refunds/orders/shipments）由 Postgres RLS 兜底，ticket/order 以非 owner 角色连接，
+无租户上下文返回 0 行，跨租户写入被数据库拒绝；`app_rw` 读不到 users 表。
 
-**追问“如果漏了一个 where”**：现在会越权，这是已知缺口。方案是 Postgres RLS：
+**仍有的缺口**：conversations/messages/documents/chunks 还是应用层过滤。全库 RLS 的完整方案是：
 
 - 服务用非 owner 角色，`FORCE ROW LEVEL SECURITY`
 - 策略 `USING (tenant_id = current_setting('app.tenant_id')::uuid)`

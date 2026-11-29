@@ -146,7 +146,7 @@ python scripts/failure_drill.py    # 退款失败 → REFUND_FAILED
 
 ## 租户隔离（RLS）
 
-`tickets / approvals / refunds` 启用 Postgres 行级安全，**ticket 服务直接用 `app_rw` 登录连接**，
+`tickets / approvals / refunds / orders / shipments` 启用 Postgres 行级安全，**ticket 与 order 服务直接用 `app_rw` 登录连接**，
 不存在“没有租户上下文就退回 owner”的开关：
 
 - 策略：`tenant_id = current_setting('app.tenant_id')`，未注入时返回 0 行
@@ -154,7 +154,7 @@ python scripts/failure_drill.py    # 退款失败 → REFUND_FAILED
 - 跨租户写入由数据库拒绝，不依赖应用层过滤
 - 探针：`make rls-check`（与运行时一样用 `app_rw` 连接）
 
-其余表（`conversations/messages/orders/documents` 等）仍是应用层过滤，尚未上 RLS。
+`conversations / messages / documents / chunks` 仍是应用层过滤；`app_rw` 只保留资金链路相关表的权限（读不到 `users`）。
 
 ## 范围与边界
 
@@ -162,7 +162,7 @@ python scripts/failure_drill.py    # 退款失败 → REFUND_FAILED
 
 **不做（明确）**：K8s、物理分库、多供应商模型路由、附件上传、token 级流式、OIDC/SSO。
 
-RLS 目前只覆盖资金三表；多副本负载均衡、CI 之外的压测仍未做，见 [docs/verification/M9_TRACE_ALERTS.md](docs/verification/M9_TRACE_ALERTS.md)。
+RLS 覆盖资金五表（tickets/approvals/refunds/orders/shipments）；多副本负载均衡、CI 之外的压测仍未做，见 [docs/verification/M9_TRACE_ALERTS.md](docs/verification/M9_TRACE_ALERTS.md)。
 
 ## 文档
 

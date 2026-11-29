@@ -4,12 +4,14 @@
 """
 from __future__ import annotations
 
+import os
 import sys
 import time
 
 import httpx
 
-BASE = "http://127.0.0.1:8080"
+BASE = os.environ.get("BASE", "http://127.0.0.1:8080")
+ADMIN_BASE = os.environ.get("ADMIN_BASE", "http://127.0.0.1:18001")
 ok = True
 
 
@@ -31,16 +33,26 @@ def send(c: httpx.Client, h: dict, text: str, cid: str | None) -> dict:
 
 
 def main() -> int:
-    with httpx.Client(base_url=BASE, timeout=120) as c:
+    with httpx.Client(base_url=BASE, timeout=120) as c, \
+            httpx.Client(base_url=ADMIN_BASE, timeout=10) as admin:
         r = c.post("/v1/auth/login", json={"email": "demo@example.com", "password": "demo12345"})
         r.raise_for_status()
         tok = r.json()["access_token"]
         h = {"Authorization": f"Bearer {tok}"}
 
-        # 每次跑用一个新订单，避免“已无可退金额”导致假失败
-        r = c.post("/admin/orders", json={"amount": 59.9}, headers=h)
+        # 造单接口只绑 127.0.0.1:18001，登录仍走 gateway
+        a = c.post("/v1/auth/login", json={"email": "admin@example.com", "password": "admin12345"})
+        if a.status_code != 200:
+            print("ADMIN LOGIN FAIL:", a.text[:120])
+            return 1
+        admin_h = {"Authorization": f"Bearer {a.json()['access_token']}"}
+
+        r = admin.post("/admin/orders", json={"amount": 59.9}, headers=admin_h)
+        if r.status_code != 201:
+            print(f"造单失败（可能 DEMO_MODE=0）：{r.status_code} {r.text[:120]}")
+            return 1
         order_no = r.json()["order_no"]
-        check("fresh order", r.status_code == 201, order_no)
+        check("fresh order", True, order_no)
 
         r1 = send(c, h, "七天无理由怎么算？", None)
         check("policy answer", bool(r1) and r1.get("conversation_id"), r1.get("intent", ""))
