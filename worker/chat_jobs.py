@@ -55,7 +55,7 @@ async def consume_once() -> bool:
         return True
     t0 = time.monotonic()
     try:
-        out = await run_turn(job["conversation_id"], job["tenant_id"],
+        out = await run_turn(str(job["conversation_id"]), str(job["tenant_id"]),
                              str(row["user_id"]), row["content"])
         async with session_factory()() as db:
             updated = await db.execute(
