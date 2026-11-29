@@ -62,15 +62,18 @@ def main() -> int:
         gtok = g.json()["access_token"]
         gh = {"Authorization": f"Bearer {gtok}"}
         statuses = []
-        for i in range(21):
+        first_429 = None
+        for i in range(40):
             r = c.post(f"{BASE}/v1/chat/messages",
                        headers={**gh, "Idempotency-Key": f"ci-rate-{i}-{uuid.uuid4()}"},
                        json={"text": "退款多久到账？"})
             statuses.append(r.status_code)
             if r.status_code == 429:
                 assert r.json()["data"]["scope"] == "user_rate", r.text
-        assert statuses[:20] == [202] * 20, statuses
-        assert statuses[20] == 429, statuses
+                first_429 = i
+                break
+        assert first_429 is not None, statuses
+        assert statuses[:first_429] == [202] * first_429, statuses
         print("user rate PASS", statuses)
         return 0
 

@@ -101,8 +101,26 @@ jobs:
           CHAT_ASYNC: "1"
         run: |
           docker compose --project-directory . -f deploy/compose.yml up -d chat nginx
-          sleep 3
-          for i in $(seq 1 20); do
-            curl -fsS http://127.0.0.1:8080/healthz >/dev/null && break || sleep 1
+          for i in $(seq 1 30); do
+            code=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8080/healthz || true)
+            [ "$code" = "200" ] && break || sleep 2
+          done
+          for i in $(seq 1 30); do
+            docker compose --project-directory . -f deploy/compose.yml exec -T chat \
+              python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz')" \
+              >/dev/null 2>&1 && break || sleep 2
           done
           python scripts/ci_async_smoke.py
+      - name: Tool timeout smoke
+        env:
+          CHAT_ASYNC: "0"
+        run: |
+          docker compose --project-directory . -f deploy/compose.yml up -d chat nginx
+          for i in $(seq 1 30); do
+            docker compose --project-directory . -f deploy/compose.yml exec -T chat \
+              python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz')" \
+              >/dev/null 2>&1 && break || sleep 2
+          done
+          python scripts/ci_tool_timeout.py
+      - name: Circuit chaos smoke
+        run: python scripts/ci_circuit.py
