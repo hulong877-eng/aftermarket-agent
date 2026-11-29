@@ -15,7 +15,6 @@ from sqlalchemy import text
 
 from shared.config import get_settings
 from shared.db import session_factory
-from worker.chat_jobs import chat_loop, reaper_loop
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 log = logging.getLogger("worker")
@@ -201,6 +200,8 @@ async def main() -> None:
     log.info("worker started")
     tasks = []
     if os.environ.get("CHAT_ASYNC", "0") == "1":
+        from worker.chat_jobs import chat_loop, reaper_loop
+
         tasks = [asyncio.create_task(chat_loop(stop)),
                  asyncio.create_task(reaper_loop(stop))]
     last_reclaim = 0.0
