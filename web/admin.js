@@ -1,107 +1,291 @@
-const state = { token: localStorage.getItem("token") || "", cid: null };
-const $ = (id) => document.getElementById(id);
-const show = (el, on = true) => el.classList.toggle("hidden", !on);
-const headers = () => ({ "Content-Type": "application/json", Authorization: `Bearer ${state.token}` });
+/* 客服工作台：工单审批 / 会话接管 / 轮询。所有动态内容用 DOM API，禁止 innerHTML。 */
+(function () {
+  const { api, saveTokens, clear, store, toast, fmtTime, roleLabel } = window.AM;
+  const $ = (id) => document.getElementById(id);
+  const show = (el, on = true) => el.classList.toggle("hidden", !on);
+  const keys = store("admin");
+  const STATUS = {
+    PENDING: "待处理", WAIT_APPROVAL: "待审批", APPROVED: "已通过",
+    REFUNDED: "已退款", REJECTED: "已驳回", REFUND_FAILED: "退款失败",
+    EXECUTING: "执行中",
+  };
+  const state = { role: "", cid: null, ticketId: null, timer: null };
 
-async function guard() {
-  const r = await fetch("/v1/me", { headers: headers() });
-  if (!r.ok) return false;
-  const me = await r.json();
-  return ["agent", "supervisor", "admin"].includes(me.role);
-}
-
-async function login() {
-  const r = await fetch("/v1/auth/login", {
-    method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ email: $("email").value, password: $("password").value }),
-  });
-  if (!r.ok) { alert("登录失败"); return; }
-  state.token = (await r.json()).access_token;
-  localStorage.setItem("token", state.token);
-  if (!(await guard())) {
-    alert("该账号没有工作台权限（需要客服或主管角色）");
-    location.href = "/";
-    return;
+  function badge(status) {
+    const el = document.createElement("span");
+    el.className = `badge ${String(status || "").toLowerCase()}`;
+    el.textContent = STATUS[status] || status || "-";
+    return el;
   }
-  show($("login"), false); show($("work"), true);
-  loadTickets(); loadQueue();
-}
 
-async function loadTickets() {
-  const r = await fetch("/v1/tickets?limit=50", { headers: headers() });
-  const rows = (await r.json()).items || [];
-  $("ticketRows").innerHTML = rows.map((t) => `
-    <tr><td>${t.order_no}</td><td>${t.status}</td><td>¥${t.amount}</td>
-    <td>${t.status === "WAIT_APPROVAL"
-      ? `<button data-approve="${t.id}">批准</button>` : ""}</td></tr>`).join("");
-  $("ticketRows").querySelectorAll("[data-approve]").forEach((b) => {
-    b.onclick = async () => {
-      const id = b.getAttribute("data-approve");
-      const res = await fetch(`/v1/tickets/${id}/approve`, {
-        method: "POST", headers: headers(), body: JSON.stringify({ decision: "approve", note: "" }),
+  function cell(text) {
+    const td = document.createElement("td");
+    td.textContent = text ?? "-";
+    return td;
+  }
+
+  function button(label, cls, onClick) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = cls || "ghost";
+    b.textContent = label;
+    b.addEventListener("click", onClick);
+    return b;
+  }
+
+  function emptyRow(tbody, cols, text) {
+    tbody.replaceChildren();
+    const tr = document.createElement("tr");
+    const td = document.createElement("td");
+    td.colSpan = cols;
+    td.className = "empty";
+    td.textContent = text;
+    tr.appendChild(td);
+    tbody.appendChild(tr);
+  }
+
+  async function me() {
+    const r = await api("admin", "/v1/me");
+    if (!r.ok) return null;
+    const data = await r.json();
+    state.role = data.role;
+    $("roleChip").textContent = `${roleLabel(data.role)} · ${data.tenant_id.slice(0, 8)}`;
+    return data;
+  }
+
+  function enterWork() {
+    show($("login"), false);
+    show($("work"), true);
+    show($("logoutBtn"), true);
+    loadTickets();
+    loadQueue();
+    if (!state.timer) state.timer = setInterval(() => { loadTickets(); loadQueue(); }, 10000);
+  }
+
+  async function login() {
+    const r = await fetch("/v1/auth/login", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email: $("email").value.trim(), password: $("password").value }),
+    });
+    if (!r.ok) {
+      toast("登录失败，请检查账号密码", "error");
+      return;
+    }
+    saveTokens("admin", await r.json());
+    const info = await me();
+    if (!info || !["agent", "supervisor", "admin"].includes(info.role)) {
+      clear("admin");
+      toast("该账号没有工作台权限", "error");
+      return;
+    }
+    enterWork();
+  }
+
+  function logout() {
+    clear("admin");
+    if (state.timer) clearInterval(state.timer);
+    state.timer = null;
+    state.cid = null;
+    show($("work"), false);
+    show($("logoutBtn"), false);
+    show($("login"), true);
+    $("roleChip").textContent = "";
+  }
+
+  async function loadTickets() {
+    const r = await api("admin", "/v1/tickets?limit=50");
+    if (!r.ok) {
+      emptyRow($("ticketRows"), 6, "工单加载失败");
+      return;
+    }
+    const rows = (await r.json()).items || [];
+    if (!rows.length) {
+      emptyRow($("ticketRows"), 6, "暂无工单");
+      return;
+    }
+    const tbody = $("ticketRows");
+    tbody.replaceChildren();
+    for (const t of rows) {
+      const tr = document.createElement("tr");
+      tr.appendChild(cell(t.order_no));
+      tr.appendChild(cell(t.type));
+      const st = document.createElement("td");
+      st.appendChild(badge(t.status));
+      tr.appendChild(st);
+      tr.appendChild(cell(`¥${Number(t.amount).toFixed(2)}`));
+      tr.appendChild(cell(fmtTime(t.created_at)));
+      const actions = document.createElement("td");
+      actions.className = "actions";
+      actions.appendChild(button("详情", "ghost", () => openTicket(t.id)));
+      if (t.status === "WAIT_APPROVAL" && ["supervisor", "admin"].includes(state.role)) {
+        actions.appendChild(button("批准", "", () => decide(t.id, "approve")));
+        actions.appendChild(button("拒绝", "danger", () => decide(t.id, "reject")));
+      }
+      tr.appendChild(actions);
+      tbody.appendChild(tr);
+    }
+  }
+
+  async function openTicket(id) {
+    const r = await api("admin", `/v1/tickets/${id}`);
+    if (!r.ok) {
+      toast("工单详情加载失败", "error");
+      return;
+    }
+    const t = await r.json();
+    state.ticketId = t.id;
+    $("tdOrder").textContent = t.order_no || "-";
+    $("tdType").textContent = t.type || "-";
+    $("tdStatus").replaceChildren(badge(t.status));
+    $("tdAmount").textContent = `¥${Number(t.amount).toFixed(2)}`;
+    $("tdReason").textContent = t.reason || "-";
+    $("tdCreated").textContent = fmtTime(t.created_at);
+    const list = $("timeline");
+    list.replaceChildren();
+    for (const e of t.timeline || []) {
+      const li = document.createElement("li");
+      li.textContent = `${fmtTime(e.created_at)} ${e.from_state || "-"} → ${e.to_state} (${e.actor || "-"})`;
+      list.appendChild(li);
+    }
+    show($("ticketDetail"), true);
+    const canDecide = t.status === "WAIT_APPROVAL" && ["supervisor", "admin"].includes(state.role);
+    $("approveBtn").classList.toggle("hidden", !canDecide);
+    $("rejectBtn").classList.toggle("hidden", !canDecide);
+    $("ticketNote").value = "";
+  }
+
+  async function decide(id, decision) {
+    const note = $("ticketNote").value.trim();
+    const r = await api("admin", `/v1/tickets/${id}/approve`, {
+      method: "POST",
+      json: { decision, note },
+    });
+    if (!r.ok) {
+      toast(`操作失败（${r.status}）`, "error");
+      return;
+    }
+    toast(decision === "approve" ? "已批准" : "已驳回", "success");
+    show($("ticketDetail"), false);
+    loadTickets();
+  }
+
+  async function loadQueue() {
+    const r = await api("admin", "/v1/handoff/queue");
+    if (!r.ok) {
+      emptyRow($("queueRows"), 4, "队列加载失败");
+      return;
+    }
+    const rows = (await r.json()).items || [];
+    if (!rows.length) {
+      emptyRow($("queueRows"), 4, "暂无待接管会话");
+      return;
+    }
+    const tbody = $("queueRows");
+    tbody.replaceChildren();
+    for (const q of rows) {
+      const tr = document.createElement("tr");
+      tr.appendChild(cell(q.title || q.id.slice(0, 8)));
+      tr.appendChild(cell(q.msg_count ?? 0));
+      tr.appendChild(cell(fmtTime(q.handoff_at)));
+      const td = document.createElement("td");
+      td.appendChild(button("查看", "ghost", () => openConversation(q.id)));
+      tr.appendChild(td);
+      tbody.appendChild(tr);
+    }
+  }
+
+  function renderMessages(messages) {
+    const box = $("detailMsgs");
+    box.replaceChildren();
+    for (const m of messages || []) {
+      const wrap = document.createElement("div");
+      wrap.className = `msg ${m.sender_type === "user" ? "user" : m.sender_type === "system" ? "system" : "assistant"}`;
+      const body = document.createElement("div");
+      body.className = "msg-body";
+      body.textContent = m.content;
+      wrap.appendChild(body);
+      const meta = document.createElement("div");
+      meta.className = "msg-meta";
+      meta.textContent = fmtTime(m.created_at);
+      wrap.appendChild(meta);
+      box.appendChild(wrap);
+    }
+    box.scrollTop = box.scrollHeight;
+  }
+
+  async function openConversation(cid) {
+    state.cid = cid;
+    await api("admin", `/v1/handoff/${cid}/claim`, { method: "POST" });
+    const r = await api("admin", `/v1/handoff/${cid}`);
+    if (!r.ok) {
+      toast("会话加载失败", "error");
+      return;
+    }
+    const data = await r.json();
+    show($("detail"), true);
+    $("detailSummary").textContent = data.summary || "";
+    renderMessages(data.messages);
+    loadQueue();
+  }
+
+  async function reply() {
+    if (!state.cid) return;
+    const text = $("replyText").value.trim();
+    if (!text) return;
+    $("replyBtn").disabled = true;
+    try {
+      const r = await api("admin", "/v1/chat/agent-reply", {
+        method: "POST",
+        json: { conversation_id: state.cid, text },
       });
-      if (!res.ok) alert("审批失败：" + (await res.text()).slice(0, 120));
-      loadTickets();
-    };
+      if (!r.ok) throw new Error(String(r.status));
+      $("replyText").value = "";
+      const d = await api("admin", `/v1/handoff/${state.cid}`);
+      if (d.ok) renderMessages((await d.json()).messages);
+    } catch {
+      toast("回复失败", "error");
+    } finally {
+      $("replyBtn").disabled = false;
+    }
+  }
+
+  async function resume() {
+    if (!state.cid) return;
+    const r = await api("admin", `/v1/handoff/${state.cid}/resume`, { method: "POST" });
+    if (!r.ok) {
+      toast("交回失败", "error");
+      return;
+    }
+    toast("已交回机器人", "success");
+    show($("detail"), false);
+    state.cid = null;
+    loadQueue();
+  }
+
+  $("loginBtn").onclick = login;
+  $("logoutBtn").onclick = logout;
+  $("refreshTickets").onclick = loadTickets;
+  $("refreshQueue").onclick = loadQueue;
+  $("replyBtn").onclick = reply;
+  $("resumeBtn").onclick = resume;
+  $("approveBtn").onclick = () => state.ticketId && decide(state.ticketId, "approve");
+  $("rejectBtn").onclick = () => state.ticketId && decide(state.ticketId, "reject");
+  $("closeTicket").onclick = () => show($("ticketDetail"), false);
+  $("replyText").addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && !e.shiftKey) {
+      e.preventDefault();
+      reply();
+    }
   });
-}
 
-async function loadQueue() {
-  const r = await fetch("/v1/handoff/queue", { headers: headers() });
-  const rows = (await r.json()).items || [];
-  $("queueRows").innerHTML = rows.map((q) => `
-    <tr><td>${q.title || q.id.slice(0, 8)}</td><td>${q.msg_count}</td>
-    <td><button class="ghost" data-open="${q.id}">查看</button></td></tr>`).join("");
-  $("queueRows").querySelectorAll("[data-open]").forEach((b) => {
-    b.onclick = () => openConversation(b.getAttribute("data-open"));
-  });
-}
-
-async function openConversation(cid) {
-  state.cid = cid;
-  await fetch(`/v1/handoff/${cid}/claim`, { method: "POST", headers: headers() });
-  const r = await fetch(`/v1/handoff/${cid}`, { headers: headers() });
-  const data = await r.json();
-  show($("detail"), true);
-  $("detailSummary").textContent = data.summary || "";
-  $("detailMsgs").innerHTML = (data.messages || []).map((m) =>
-    `<div class="msg ${m.sender_type === "user" ? "user" : "assistant"}">${m.content}</div>`).join("");
-  loadQueue();
-}
-
-async function reply() {
-  if (!state.cid) return;
-  const text = $("replyText").value.trim();
-  if (!text) return;
-  const r = await fetch("/v1/chat/agent-reply", {
-    method: "POST", headers: headers(),
-    body: JSON.stringify({ conversation_id: state.cid, text }),
-  });
-  if (!r.ok) { alert("回复失败：" + (await r.text()).slice(0, 120)); return; }
-  $("replyText").value = "";
-  const d = await (await fetch(`/v1/handoff/${state.cid}`, { headers: headers() })).json();
-  $("detailMsgs").innerHTML = (d.messages || []).map((m) =>
-    `<div class="msg ${m.sender_type === "user" ? "user" : "assistant"}">${m.content}</div>`).join("");
-}
-
-async function resume() {
-  if (!state.cid) return;
-  await fetch(`/v1/handoff/${state.cid}/resume`, { method: "POST", headers: headers() });
-  alert("已交回机器人");
-  $("detail").classList.add("hidden");
-  loadQueue();
-}
-
-$("loginBtn").onclick = login;
-$("refreshTickets").onclick = loadTickets;
-$("refreshQueue").onclick = loadQueue;
-$("replyBtn").onclick = reply;
-$("replyText").addEventListener("keydown", (e) => { if (e.key === "Enter") reply(); });
-$("resumeBtn").onclick = resume;
-
-if (state.token) {
-  guard().then((ok) => {
-    if (ok) { show($("login"), false); show($("work"), true); loadTickets(); loadQueue(); }
-    else { localStorage.removeItem("token"); }
-  });
-}
+  (async function boot() {
+    if (!localStorage.getItem(keys.token)) return;
+    const info = await me();
+    if (!info || !["agent", "supervisor", "admin"].includes(info.role)) {
+      clear("admin");
+      return;
+    }
+    enterWork();
+  })();
+})();

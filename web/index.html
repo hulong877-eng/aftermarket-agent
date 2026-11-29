@@ -8,34 +8,45 @@
 </head>
 <body>
   <header>
-    <h1>售后助手</h1>
-    <nav><a href="/">聊天</a></nav>
+    <div class="brand">
+      <h1>售后助手</h1>
+      <span class="hint">电商售后 Agent</span>
+    </div>
+    <div class="header-right">
+      <span id="roleChip" class="chip" aria-live="polite"></span>
+      <button id="logoutBtn" class="ghost hidden" type="button">退出</button>
+    </div>
   </header>
 
   <main id="app">
-    <section id="login" class="panel">
-      <h2>登录</h2>
-      <input id="email" value="demo@example.com" placeholder="邮箱" />
-      <input id="password" type="password" value="demo12345" placeholder="密码" />
-      <button id="loginBtn">登录</button>
-      <button id="guestBtn" class="ghost">游客体验（独立店铺）</button>
-      <p class="hint">演示账号 demo@example.com / demo12345</p>
+    <section id="login" class="panel narrow" aria-labelledby="loginTitle">
+      <h2 id="loginTitle">登录</h2>
+      <label class="sr-only" for="email">邮箱</label>
+      <input id="email" type="email" value="demo@example.com" placeholder="邮箱" autocomplete="username" />
+      <label class="sr-only" for="password">密码</label>
+      <input id="password" type="password" value="demo12345" placeholder="密码" autocomplete="current-password" />
+      <button id="loginBtn" type="button">登录</button>
+      <button id="guestBtn" class="ghost" type="button">游客体验（独立店铺）</button>
+      <p class="hint">消费者演示账号：demo@example.com / demo12345</p>
     </section>
 
-    <section id="chat" class="panel hidden">
-      <div id="banner" class="banner hidden">人工客服已接入</div>
-      <div id="messages"></div>
+    <section id="chat" class="panel hidden" aria-label="在线咨询">
+      <div id="banner" class="banner hidden" role="status">人工客服已接入</div>
+      <div id="messages" class="messages" aria-live="polite" aria-relevant="additions text"></div>
       <div class="row">
-        <input id="input" placeholder="说点什么，例如：七天无理由怎么算？" />
-        <button id="sendBtn">发送</button>
+        <label class="sr-only" for="input">输入消息</label>
+        <input id="input" placeholder="说点什么，例如：七天无理由怎么算？" autocomplete="off" />
+        <button id="sendBtn" type="button">发送</button>
+        <button id="stopBtn" class="ghost hidden" type="button">停止</button>
       </div>
       <div class="row">
-        <button id="handoffBtn" class="ghost">转人工</button>
-        <span id="status" class="hint"></span>
+        <button id="handoffBtn" class="ghost" type="button">转人工</button>
+        <span id="status" class="hint" role="status" aria-live="polite"></span>
       </div>
     </section>
   </main>
 
+  <script src="/common.js"></script>
   <script src="/chat.js"></script>
 </body>
 </html>
