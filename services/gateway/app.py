@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import ipaddress
 import json
 import logging
 import re
@@ -93,6 +94,14 @@ async def _rotate(jti: str) -> dict:
         await _revoke_all(json.loads(used)["u"])
         raise AppError(Code.REFRESH_REUSED, "refresh token 已被使用，已强制下线", {"action": "force_relogin"})
     raise AppError(Code.UNAUTHORIZED, "refresh token 无效")
+
+
+def _is_local_ip(ip: str) -> bool:
+    try:
+        addr = ipaddress.ip_address(ip)
+    except ValueError:
+        return False
+    return addr.is_loopback or addr.is_private
 
 
 def _client_ip(request: Request) -> str:
@@ -224,6 +233,12 @@ async def login(body: LoginIn, request: Request, db: AsyncSession = Depends(get_
         await db.commit()
         raise AppError(Code.UNAUTHORIZED, "邮箱或密码错误")
 
+    if row["role"] == "admin" and not _is_local_ip(_client_ip(request)):
+        await write_auth(db, str(row["tenant_id"]), str(row["id"]), "login_denied",
+                         _client_ip(request), request.headers.get("user-agent", ""))
+        await db.commit()
+        raise AppError(Code.FORBIDDEN, "管理员仅限本机登录")
+
     await write_auth(db, str(row["tenant_id"]), str(row["id"]), "login",
                      _client_ip(request), request.headers.get("user-agent", ""))
     await db.commit()
@@ -236,6 +251,8 @@ async def login(body: LoginIn, request: Request, db: AsyncSession = Depends(get_
 @router.post("/v1/auth/refresh", response_model=TokenOut)
 async def refresh(body: RefreshIn, request: Request, db: AsyncSession = Depends(get_session)):
     claims = await _rotate(body.refresh_token)
+    if claims["r"] == "admin" and not _is_local_ip(_client_ip(request)):
+        raise AppError(Code.FORBIDDEN, "管理员仅限本机登录")
     access, new_refresh = await _issue(claims["u"], claims["t"], claims["r"])
     await write_auth(db, claims["t"], claims["u"], "refresh", _client_ip(request),
                      request.headers.get("user-agent", ""))

@@ -40,6 +40,8 @@
 
 | chat | 会话、消息、SSE 续传、转人工 | conversations/messages |
 
+> SSE 用于消息回放与断线续传，不是模型 token 级实时流；主链路先返回完整回答，再由 SSE 按消息回放。
+
 | agent | 意图、状态机、工具编排、引用校验 | conversation_states |
 
 | ticket | 工单状态机、审批、对账、outbox | tickets/events/approvals/audit/outbox |

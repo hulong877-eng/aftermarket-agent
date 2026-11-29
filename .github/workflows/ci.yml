@@ -22,6 +22,12 @@ jobs:
         run: pytest -q tests/unit tests/test_health.py tests/test_grpc_smoke.py
       - name: Dependency audit
         run: make audit
+      - name: Frontend checks
+        run: |
+          node --check web/common.js
+          node --check web/chat.js
+          node --check web/admin.js
+          python scripts/check_frontend.py
 
   compose:
     runs-on: ubuntu-latest

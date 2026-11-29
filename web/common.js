@@ -5,8 +5,15 @@
     admin: { token: "am.admin.token", refresh: "am.admin.refresh" },
   };
 
+  let refreshPromise = null;
+  let authLostHandler = null;
+
   function store(page) {
     return KEYS[page];
+  }
+
+  function setAuthLost(fn) {
+    authLostHandler = fn;
   }
 
   function saveTokens(page, data) {
@@ -16,22 +23,27 @@
   }
 
   function clear(page) {
-    const k = store(page);
-    Object.values(k).forEach((key) => localStorage.removeItem(key));
+    Object.values(store(page)).forEach((key) => localStorage.removeItem(key));
   }
 
   async function refresh(page) {
+    if (refreshPromise) return refreshPromise;
     const k = store(page);
     const rt = localStorage.getItem(k.refresh);
     if (!rt) return false;
-    const r = await fetch("/v1/auth/refresh", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ refresh_token: rt }),
+    refreshPromise = (async () => {
+      const r = await fetch("/v1/auth/refresh", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ refresh_token: rt }),
+      });
+      if (!r.ok) return false;
+      saveTokens(page, await r.json());
+      return true;
+    })().finally(() => {
+      refreshPromise = null;
     });
-    if (!r.ok) return false;
-    saveTokens(page, await r.json());
-    return true;
+    return refreshPromise;
   }
 
   async function api(page, path, options = {}) {
@@ -44,11 +56,34 @@
     const token = localStorage.getItem(k.token);
     if (token) opts.headers.Authorization = `Bearer ${token}`;
     let r = await fetch(path, opts);
-    if (r.status === 401 && (await refresh(page))) {
-      opts.headers.Authorization = `Bearer ${localStorage.getItem(k.token)}`;
-      r = await fetch(path, opts);
+    if (r.status === 401) {
+      if (await refresh(page)) {
+        opts.headers.Authorization = `Bearer ${localStorage.getItem(k.token)}`;
+        r = await fetch(path, opts);
+      } else {
+        clear(page);
+        if (authLostHandler) authLostHandler(page);
+      }
     }
     return r;
+  }
+
+  async function logout(page) {
+    const k = store(page);
+    const token = localStorage.getItem(k.token);
+    const rt = localStorage.getItem(k.refresh) || "";
+    if (token) {
+      try {
+        await fetch("/v1/auth/logout", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+          body: JSON.stringify({ refresh_token: rt }),
+        });
+      } catch {
+        /* 网络失败也要清本地 */
+      }
+    }
+    clear(page);
   }
 
   function toast(message, kind = "info") {
@@ -78,5 +113,5 @@
   const ROLE = { customer: "消费者", agent: "客服", supervisor: "主管", admin: "管理员" };
   const roleLabel = (role) => ROLE[role] || role || "-";
 
-  window.AM = { store, saveTokens, clear, api, toast, fmtTime, roleLabel };
+  window.AM = { setAuthLost, store, saveTokens, clear, logout, api, toast, fmtTime, roleLabel };
 })();

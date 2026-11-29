@@ -1,11 +1,11 @@
 /* 消费者端：登录 / 游客 / 会话 / SSE / 转人工。 */
 (function () {
-  const { api, saveTokens, clear, store, toast, fmtTime, roleLabel } = window.AM;
+  const { api, saveTokens, clear, logout: authLogout, setAuthLost, store, toast, fmtTime, roleLabel } = window.AM;
   const $ = (id) => document.getElementById(id);
   const show = (el, on = true) => el.classList.toggle("hidden", !on);
   const keys = store("chat");
 
-  const state = { cid: localStorage.getItem(keys.cid) || null, mode: "bot", sending: false, lastSeq: 0, controller: null };
+  const state = { cid: localStorage.getItem(keys.cid) || null, mode: "bot", sending: false, handing: false, lastSeq: 0, controller: null };
 
   function addMsg(text, who, meta) {
     const wrap = document.createElement("div");
@@ -71,7 +71,7 @@
     addMsg("已为你创建独立体验店铺，订单 A1001 / A1003 可直接查询。", "system");
   }
 
-  function logout() {
+  function logoutLocal() {
     clear("chat");
     state.cid = null;
     state.lastSeq = 0;
@@ -80,6 +80,11 @@
     show($("logoutBtn"), false);
     show($("login"), true);
     $("roleChip").textContent = "";
+  }
+
+  async function logout() {
+    await authLogout("chat");
+    logoutLocal();
   }
 
   async function loadHistory() {
@@ -98,10 +103,7 @@
     state.controller = new AbortController();
     const timer = setTimeout(() => state.controller.abort(), 120000);
     try {
-      const r = await fetch(url, {
-        headers: { Authorization: `Bearer ${localStorage.getItem(keys.token)}` },
-        signal: state.controller.signal,
-      });
+      const r = await api("chat", url, { signal: state.controller.signal });
       if (!r.ok) throw new Error(`stream ${r.status}`);
       const reader = r.body.getReader();
       const decoder = new TextDecoder();
@@ -158,7 +160,8 @@
     $("sendBtn").disabled = true;
     $("stopBtn").classList.remove("hidden");
     input.value = "";
-    addMsg(text, "user");
+    const userBody = addMsg(text, "user");
+    const userWrap = userBody.parentElement;
     const bubble = addMsg("", "assistant");
     setStatus("发送中…");
 
@@ -184,9 +187,10 @@
       }
       await readStream(data.stream_url, bubble);
     } catch {
-      bubble.textContent = "发送失败，请重试。";
-      toast("发送失败", "error");
+      userWrap.remove();
+      bubble.parentElement.remove();
       if (!input.value) input.value = text;
+      toast("发送失败，请重试", "error");
     } finally {
       state.sending = false;
       $("sendBtn").disabled = false;
@@ -195,11 +199,20 @@
   }
 
   async function handoff() {
+    if (state.handing) return;
     if (!state.cid) {
       toast("先发一条消息", "info");
       return;
     }
-    const r = await api("chat", `/v1/handoff/${state.cid}/request`, { method: "POST" });
+    state.handing = true;
+    $("handoffBtn").disabled = true;
+    let r;
+    try {
+      r = await api("chat", `/v1/handoff/${state.cid}/request`, { method: "POST" });
+    } finally {
+      state.handing = false;
+      $("handoffBtn").disabled = false;
+    }
     if (!r.ok) {
       toast("转人工失败", "error");
       return;
@@ -221,6 +234,11 @@
       e.preventDefault();
       send();
     }
+  });
+
+  setAuthLost(() => {
+    logoutLocal();
+    toast("会话已过期，请重新登录", "error");
   });
 
   (async function boot() {

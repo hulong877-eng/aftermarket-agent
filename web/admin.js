@@ -1,6 +1,6 @@
 /* 客服工作台：工单审批 / 会话接管 / 轮询。所有动态内容用 DOM API，禁止 innerHTML。 */
 (function () {
-  const { api, saveTokens, clear, store, toast, fmtTime, roleLabel } = window.AM;
+  const { api, saveTokens, clear, logout: authLogout, setAuthLost, store, toast, fmtTime, roleLabel } = window.AM;
   const $ = (id) => document.getElementById(id);
   const show = (el, on = true) => el.classList.toggle("hidden", !on);
   const keys = store("admin");
@@ -9,7 +9,7 @@
     REFUNDED: "已退款", REJECTED: "已驳回", REFUND_FAILED: "退款失败",
     EXECUTING: "执行中",
   };
-  const state = { role: "", cid: null, ticketId: null, timer: null };
+  const state = { role: "", cid: null, ticketId: null, timer: null, polling: false };
 
   function badge(status) {
     const el = document.createElement("span");
@@ -57,9 +57,10 @@
     show($("login"), false);
     show($("work"), true);
     show($("logoutBtn"), true);
-    loadTickets();
-    loadQueue();
-    if (!state.timer) state.timer = setInterval(() => { loadTickets(); loadQueue(); }, 10000);
+    refreshAll();
+    if (!state.timer) {
+      state.timer = setInterval(refreshAll, 10000);
+    }
   }
 
   async function login() {
@@ -82,8 +83,18 @@
     enterWork();
   }
 
-  function logout() {
-    clear("admin");
+  async function refreshAll() {
+    if (state.polling) return;
+    state.polling = true;
+    try {
+      await Promise.all([loadTickets(), loadQueue()]);
+    } finally {
+      state.polling = false;
+    }
+  }
+
+  async function logout() {
+    await authLogout("admin");
     if (state.timer) clearInterval(state.timer);
     state.timer = null;
     state.cid = null;
@@ -119,8 +130,8 @@
       actions.className = "actions";
       actions.appendChild(button("详情", "ghost", () => openTicket(t.id)));
       if (t.status === "WAIT_APPROVAL" && ["supervisor", "admin"].includes(state.role)) {
-        actions.appendChild(button("批准", "", () => decide(t.id, "approve")));
-        actions.appendChild(button("拒绝", "danger", () => decide(t.id, "reject")));
+        actions.appendChild(button("批准", "", () => decide(t.id, "approve", "")));
+        actions.appendChild(button("拒绝", "danger", () => decide(t.id, "reject", "")));
       }
       tr.appendChild(actions);
       tbody.appendChild(tr);
@@ -155,11 +166,10 @@
     $("ticketNote").value = "";
   }
 
-  async function decide(id, decision) {
-    const note = $("ticketNote").value.trim();
+  async function decide(id, decision, note) {
     const r = await api("admin", `/v1/tickets/${id}/approve`, {
       method: "POST",
-      json: { decision, note },
+      json: { decision, note: note || "" },
     });
     if (!r.ok) {
       toast(`操作失败（${r.status}）`, "error");
@@ -216,7 +226,12 @@
 
   async function openConversation(cid) {
     state.cid = cid;
-    await api("admin", `/v1/handoff/${cid}/claim`, { method: "POST" });
+    const claim = await api("admin", `/v1/handoff/${cid}/claim`, { method: "POST" });
+    if (!claim.ok) {
+      toast("接管失败，可能已被其他客服接管", "error");
+      loadQueue();
+      return;
+    }
     const r = await api("admin", `/v1/handoff/${cid}`);
     if (!r.ok) {
       toast("会话加载失败", "error");
@@ -269,14 +284,21 @@
   $("refreshQueue").onclick = loadQueue;
   $("replyBtn").onclick = reply;
   $("resumeBtn").onclick = resume;
-  $("approveBtn").onclick = () => state.ticketId && decide(state.ticketId, "approve");
-  $("rejectBtn").onclick = () => state.ticketId && decide(state.ticketId, "reject");
+  $("approveBtn").onclick = () => state.ticketId &&
+    decide(state.ticketId, "approve", $("ticketNote").value);
+  $("rejectBtn").onclick = () => state.ticketId &&
+    decide(state.ticketId, "reject", $("ticketNote").value);
   $("closeTicket").onclick = () => show($("ticketDetail"), false);
   $("replyText").addEventListener("keydown", (e) => {
     if (e.key === "Enter" && !e.shiftKey) {
       e.preventDefault();
       reply();
     }
+  });
+
+  setAuthLost(() => {
+    logout();
+    toast("会话已过期，请重新登录", "error");
   });
 
   (async function boot() {
