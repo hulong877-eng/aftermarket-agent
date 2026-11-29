@@ -40,7 +40,7 @@ CREATE INDEX idx_conv_tenant ON conversations(tenant_id, created_at DESC);
 
 CREATE TABLE messages (
     id              bigserial PRIMARY KEY,
-    conversation_id uuid NOT NULL REFERENCES conversations(id),
+    conversation_id uuid NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
     role            text NOT NULL CHECK (role IN ('system','user','assistant','tool')),
     content         text NOT NULL,
     sender_type     text NOT NULL DEFAULT 'user'
@@ -304,7 +304,7 @@ CREATE INDEX IF NOT EXISTS idx_tickets_tenant_status_created
 CREATE TABLE IF NOT EXISTS chat_jobs (
     id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
     tenant_id uuid NOT NULL REFERENCES tenants(id),
-    conversation_id uuid NOT NULL REFERENCES conversations(id),
+    conversation_id uuid NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
     user_message_id bigint,
     idempotency_key text NOT NULL,
     status text NOT NULL DEFAULT 'PENDING',

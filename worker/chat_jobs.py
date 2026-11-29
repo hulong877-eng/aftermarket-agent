@@ -43,8 +43,16 @@ async def consume_once() -> bool:
             )
         ).mappings().first()
     if row is None:
-        log.warning("chat job %s missing user message", job["id"])
-        return False
+        async with session_factory()() as db:
+            await db.execute(
+                text("UPDATE chat_jobs SET status = 'FAILED', error = 'user message missing', "
+                     "finished_at = now(), updated_at = now() WHERE id = :id"),
+                {"id": job["id"]},
+            )
+            await db.commit()
+        FAILED_JOBS.inc()
+        log.warning("chat job %s missing user message -> FAILED", job["id"])
+        return True
     t0 = time.monotonic()
     try:
         out = await run_turn(job["conversation_id"], job["tenant_id"],

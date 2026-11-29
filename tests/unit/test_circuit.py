@@ -118,3 +118,19 @@ async def test_tool_5xx_marker_opens_breaker():
     for _ in range(5):
         await guarded()
     assert b.state == "OPEN"
+
+
+@pytest.mark.asyncio
+async def test_closed_external_cancel_does_not_open():
+    t = [0.0]
+    b = make(lambda: t[0])
+
+    async def slow():
+        await asyncio.sleep(10)
+
+    task = asyncio.create_task(b.call(slow))
+    await asyncio.sleep(0.01)
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    assert b.state == "CLOSED"

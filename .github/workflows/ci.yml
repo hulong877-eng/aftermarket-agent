@@ -96,3 +96,13 @@ jobs:
         run: |
           docker compose --project-directory . -f deploy/compose.yml exec -T \
             -e BASE=http://nginx -e ADMIN_BASE=http://order:8000 gateway python -m scripts.smoke
+      - name: Async chat smoke
+        env:
+          CHAT_ASYNC: "1"
+        run: |
+          docker compose --project-directory . -f deploy/compose.yml up -d chat nginx
+          sleep 3
+          for i in $(seq 1 20); do
+            curl -fsS http://127.0.0.1:8080/healthz >/dev/null && break || sleep 1
+          done
+          python scripts/ci_async_smoke.py

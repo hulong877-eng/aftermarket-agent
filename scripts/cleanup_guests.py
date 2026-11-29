@@ -15,6 +15,7 @@ from sqlalchemy import text
 from shared.db import session_factory
 
 SQLS = [
+    "DELETE FROM chat_jobs WHERE tenant_id = :t",
     "DELETE FROM messages WHERE conversation_id IN (SELECT id FROM conversations WHERE tenant_id = :t)",
     "DELETE FROM conversation_states WHERE tenant_id = :t",
     "DELETE FROM conversations WHERE tenant_id = :t",

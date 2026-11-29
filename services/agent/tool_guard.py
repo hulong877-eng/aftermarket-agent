@@ -19,11 +19,11 @@ TOOL_TIMEOUTS: dict[str, float] = {
     "create_ticket": 3.0,
 }
 TOOL_CONCURRENCY = 4
-_SEMS: dict[tuple[str, int], asyncio.Semaphore] = {}
+_SEMS: dict[tuple[str, asyncio.AbstractEventLoop], asyncio.Semaphore] = {}
 
 
 def _sem(name: str) -> asyncio.Semaphore:
-    key = (name, id(asyncio.get_running_loop()))
+    key = (name, asyncio.get_running_loop())
     sem = _SEMS.get(key)
     if sem is None:
         sem = asyncio.Semaphore(TOOL_CONCURRENCY)
