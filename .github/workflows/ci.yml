@@ -72,8 +72,8 @@ jobs:
           curl -fsS http://127.0.0.1:3000/api/health >/dev/null
       - name: Worker import check
         run: |
-          docker compose --project-directory . -f deploy/compose.yml exec -T worker \
-            python -c "import worker.main; print('worker import ok')"
+          docker run --rm --env-file .env aftermarket-worker:dev \
+            python -c "import worker.chat_jobs; print('worker import ok')"
           docker compose --project-directory . -f deploy/compose.yml exec -T gateway \
             python -m scripts.seed
       - name: P0 checks
