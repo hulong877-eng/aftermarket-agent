@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import concurrent.futures
 import os
+import threading
 import uuid
 
 import httpx
@@ -26,7 +27,10 @@ def test_same_business_key_two_http_keys():
         order_no = order.json()["order_no"]
         token = demo["access_token"]
 
+        barrier = threading.Barrier(2)
+
         def submit(key: str):
+            barrier.wait(timeout=10)
             return c.post(f"{BASE}/v1/tickets",
                           json={"order_no": order_no, "type": "refund", "reason": "并发业务键"},
                           headers={"Authorization": f"Bearer {token}",

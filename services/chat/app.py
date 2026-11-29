@@ -83,7 +83,7 @@ async def send_message(body: SendIn, p: Principal = Depends(require_principal)):
         cid = await create_conversation(p.tenant_id, p.user_id, body.text[:20])
         conv = await get_conversation(cid, p.tenant_id)
 
-    saved = await add_message(cid, "user", body.text, "user")
+    saved = await add_message(p.tenant_id, cid, "user", body.text, "user")
 
     if conv and conv["mode"] == "human":
         return {"conversation_id": cid, "message_id": saved["message_id"], "seq": saved["seq"],
@@ -105,7 +105,7 @@ async def send_message(body: SendIn, p: Principal = Depends(require_principal)):
         raise AppError(Code.UPSTREAM_UNAVAILABLE, f"agent 不可用: {e}") from e
 
     answer = result.get("answer", "")
-    saved = await add_message(cid, "assistant", answer, "bot")
+    saved = await add_message(p.tenant_id, cid, "assistant", answer, "bot")
     return {
         "conversation_id": cid,
         "message_id": saved["message_id"],
@@ -127,7 +127,7 @@ async def messages(
 ):
     if await get_conversation(conversation_id, p.tenant_id) is None:
         raise AppError(Code.NOT_FOUND, "会话不存在")
-    rows = await list_messages(conversation_id, after, limit)
+    rows = await list_messages(p.tenant_id, conversation_id, after, limit)
     return {"items": rows}
 
 
@@ -145,7 +145,7 @@ async def stream(
         try:
             yield ": ping\n\n"
             yield _sse("stage", {"stage": "compose"})
-            rows = await list_messages(conversation_id, after, 20)
+            rows = await list_messages(p.tenant_id, conversation_id, after, 20)
             for m in rows:
                 if m["role"] not in ("assistant", "system"):
                     continue
@@ -170,7 +170,7 @@ async def request_handoff(conversation_id: str, p: Principal = Depends(require_p
     if conv is None:
         raise AppError(Code.NOT_FOUND, "会话不存在")
     await set_mode(conversation_id, p.tenant_id, "human")
-    await add_message(conversation_id, "system", "用户请求人工客服，已进入人工队列。", "system")
+    await add_message(p.tenant_id, conversation_id, "system", "用户请求人工客服，已进入人工队列。", "system")
     try:
         async with httpx.AsyncClient(timeout=3) as c:
             await c.post(f"{AGENT_URL}/v1/agent/handoff/{conversation_id}",
@@ -193,7 +193,7 @@ async def handoff_detail(conversation_id: str, p: Principal = Depends(require_pr
     conv = await get_conversation(conversation_id, p.tenant_id)
     if conv is None:
         raise AppError(Code.NOT_FOUND, "会话不存在")
-    msgs = await list_messages(conversation_id, 0, 20)
+    msgs = await list_messages(p.tenant_id, conversation_id, 0, 20)
     state = await _agent_state(conversation_id, p.tenant_id)
     summary = f"会话 {conversation_id}：{len(msgs)} 条消息，状态 {state.get('state', 'IDLE')}；"
     summary += f"最近用户诉求：{msgs[-2]['content'][:40]}" if len(msgs) >= 2 else "暂无用户消息"
@@ -206,7 +206,7 @@ async def claim(conversation_id: str, p: Principal = Depends(require_principal))
     if await get_conversation(conversation_id, p.tenant_id) is None:
         raise AppError(Code.NOT_FOUND, "会话不存在")
     await set_mode(conversation_id, p.tenant_id, "human", p.user_id)
-    await add_message(conversation_id, "system", "客服已接入，正在为您处理。", "system")
+    await add_message(p.tenant_id, conversation_id, "system", "客服已接入，正在为您处理。", "system")
     return {"conversation_id": conversation_id, "mode": "human", "assigned_to": p.user_id}
 
 
@@ -216,7 +216,7 @@ async def resume(conversation_id: str, p: Principal = Depends(require_principal)
     if await get_conversation(conversation_id, p.tenant_id) is None:
         raise AppError(Code.NOT_FOUND, "会话不存在")
     await set_mode(conversation_id, p.tenant_id, "bot")
-    await add_message(conversation_id, "system", "已交回智能助手，继续为您服务。", "system")
+    await add_message(p.tenant_id, conversation_id, "system", "已交回智能助手，继续为您服务。", "system")
     return {"conversation_id": conversation_id, "mode": "bot"}
 
 
@@ -228,5 +228,5 @@ async def agent_reply(body: AgentReplyIn, p: Principal = Depends(require_princip
         raise AppError(Code.NOT_FOUND, "会话不存在")
     if conv["mode"] != "human":
         raise AppError(Code.STATE_CONFLICT, "该会话不在人工模式")
-    saved = await add_message(body.conversation_id, "assistant", body.text, "agent")
+    saved = await add_message(p.tenant_id, body.conversation_id, "assistant", body.text, "agent")
     return {"conversation_id": body.conversation_id, **saved}

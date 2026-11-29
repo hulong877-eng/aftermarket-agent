@@ -5,12 +5,12 @@ import uuid
 
 from sqlalchemy import text
 
-from shared.db import session_factory
+from shared.db import tenant_session
 
 
 async def create_conversation(tenant_id: str, user_id: str, title: str = "") -> str:
     cid = str(uuid.uuid4())
-    async with session_factory()() as db:
+    async with tenant_session(tenant_id) as db:
         await db.execute(
             text(
                 "INSERT INTO conversations (id, tenant_id, user_id, title) "
@@ -23,7 +23,7 @@ async def create_conversation(tenant_id: str, user_id: str, title: str = "") -> 
 
 
 async def get_conversation(conversation_id: str, tenant_id: str) -> dict | None:
-    async with session_factory()() as db:
+    async with tenant_session(tenant_id) as db:
         row = (
             await db.execute(
                 text(
@@ -36,9 +36,9 @@ async def get_conversation(conversation_id: str, tenant_id: str) -> dict | None:
     return dict(row) if row else None
 
 
-async def add_message(conversation_id: str, role: str, content: str,
+async def add_message(tenant_id: str, conversation_id: str, role: str, content: str,
                       sender_type: str, trace_id: str = "") -> dict:
-    async with session_factory()() as db:
+    async with tenant_session(tenant_id) as db:
         row = (
             await db.execute(
                 text(
@@ -52,8 +52,9 @@ async def add_message(conversation_id: str, role: str, content: str,
     return {"seq": row["id"], "message_id": str(row["message_id"]), "created_at": str(row["created_at"])}
 
 
-async def list_messages(conversation_id: str, after: int = 0, limit: int = 100) -> list[dict]:
-    async with session_factory()() as db:
+async def list_messages(tenant_id: str, conversation_id: str, after: int = 0,
+                        limit: int = 100) -> list[dict]:
+    async with tenant_session(tenant_id) as db:
         rows = (
             await db.execute(
                 text(
@@ -68,7 +69,7 @@ async def list_messages(conversation_id: str, after: int = 0, limit: int = 100) 
 
 async def set_mode(conversation_id: str, tenant_id: str, mode: str,
                    agent_id: str | None = None) -> None:
-    async with session_factory()() as db:
+    async with tenant_session(tenant_id) as db:
         await db.execute(
             text(
                 "UPDATE conversations SET mode = :m, "
@@ -82,7 +83,7 @@ async def set_mode(conversation_id: str, tenant_id: str, mode: str,
 
 
 async def handoff_queue(tenant_id: str, limit: int = 50) -> list[dict]:
-    async with session_factory()() as db:
+    async with tenant_session(tenant_id) as db:
         rows = (
             await db.execute(
                 text(

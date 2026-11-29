@@ -1,12 +1,17 @@
 # 10 分钟演示脚本（P1 电商售后 Agent）
 
 > 前提：`make up && make seed && make seed-kb`，浏览器打开 http://127.0.0.1:8080/
-> 账号：`demo@example.com` / `demo12345`（admin，同时可做审批与接管）
+> 账号（四个角色互不复用）：
+>
+> - 消费者：`demo@example.com` / `demo12345`（聊天、申请退款）
+> - 客服：`staff@example.com` / `staff12345`（接管、回复）
+> - 主管：`boss@example.com` / `boss12345`（审批）
+> - 管理员：`admin@example.com` / `admin12345`（仅服务器本机）
 
 ## 0. 准备（30 秒）
 
 ```bash
-make ps            # 展示 13 个容器：6 服务 + worker + nginx + pg/redis/chroma + 可观测
+make ps            # 展示 14 个常驻容器：6 服务 + worker + nginx + pg/redis/chroma + 可观测
 curl -s http://127.0.0.1:8080/healthz
 ```
 
@@ -33,7 +38,7 @@ curl -s http://127.0.0.1:8080/healthz
 1. 输入：`我要退款` → 预期追问订单号
 2. 输入：`A1003`（或任意 seed 订单）→ 预期复述订单号、金额 ¥59.90、要求“确认”
 3. 输入：`确认` → 预期建单，工单 APPROVED
-4. 等 2–3 秒，工作台“工单”页刷新 → 状态 **REFUNDED**
+4. 用 `staff` 登录工作台，等 2–3 秒刷新“工单” → 状态 **REFUNDED**
 
 讲：金额由订单计算，模型不碰钱；阈值 200 以下自动通过。
 
@@ -52,7 +57,7 @@ python scripts/load_idempotency.py A1005
 ## 5. 大额退款：审批（1.5 分钟）
 
 1. 聊天里重新发起：`我要退款` → `A1002` → `确认`
-2. 工作台工单页出现 `WAIT_APPROVAL`，点“批准”
+2. 用 `boss` 登录工作台，工单页出现 `WAIT_APPROVAL` → 点“批准”
 3. 几秒后状态变 `REFUNDED`
 
 讲：审批阈值来自 `tenant_settings`，不是硬编码。
@@ -60,7 +65,7 @@ python scripts/load_idempotency.py A1005
 ## 6. 转人工（2 分钟）
 
 1. 聊天页点“转人工” → 顶部提示 + 系统消息
-2. 切到工作台 → “待接管会话”出现该会话 → 点“查看”
+2. 用 `staff` 登录工作台 → “待接管会话”出现该会话 → 点“查看”
 3. 看到交接包（状态、最近消息、消息数），输入回复并回车
 4. 回到聊天页刷新 → 客服回复可见，机器人不再抢话
 
@@ -92,4 +97,4 @@ python scripts/chaos_drill.py
 
 - 模型不可用：Agent 会返回兜底话术并转人工（可现场拔网验证）
 - 知识库冷启动：启动时已预热，避免首请求 4.8s 撞 3s deadline
-- 端口冲突：`make ps` 确认 8080/8443/3000/9090/16686
+- 端口冲突：`make ps` 确认 8080/3000/9090/16686

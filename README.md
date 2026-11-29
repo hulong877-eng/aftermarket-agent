@@ -3,6 +3,14 @@
 [![ci](https://github.com/hulong877-eng/aftermarket-agent/actions/workflows/ci.yml/badge.svg)](https://github.com/hulong877-eng/aftermarket-agent/actions/workflows/ci.yml)
 
 > 过程证据在 [docs/verification/README.md](docs/verification/README.md)：M2–M9 的实测记录、失败与修复，不是一次性生成的结论。
+>
+> **Frozen at v1.0.0**：后续只修 bug，不再加功能。
+
+三个可验证数字：
+
+- 一致性：1000 并发重复提交 → 1 单 1 退款
+- 安全：5 张资金表 RLS，跨租户读 0 行、跨租户写被拒
+- 性能：45 请求 P95 592ms；列表查询索引 38.5ms → 0.14ms
 
 一个可单机部署的多租户售后 Agent：消费者聊天咨询/查单/申请退款，客服处理工单，主管审批大额退款。
 
