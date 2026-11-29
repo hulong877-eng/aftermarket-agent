@@ -25,6 +25,7 @@ APP_RW_TABLES = (
     "outbox",
     "business_audit",
     "reconciliation_issues",
+    "payment_callbacks",
 )
 
 APP_RW_SEQUENCES = (

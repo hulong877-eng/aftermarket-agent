@@ -40,7 +40,7 @@
 
 ## 四、Postgres RLS（已实现，范围有限）
 
-迁移 `0007`（资金三表）与 `0010/0011`（订单、物流、最小权限）已落地：
+迁移 `0007`（资金三表）、`0010`（订单/物流 + 最小权限）、`0011`（tenant_settings 只读）、`0012`（payment_callbacks 授权）已落地：
 
 1. 创建非超级用户角色 `app_rw`，授予表/序列权限
 2. 对 `tickets`、`approvals`、`refunds`、`orders`、`shipments` 启用 RLS
