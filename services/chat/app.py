@@ -12,6 +12,7 @@ from prometheus_client import Gauge
 from pydantic import BaseModel, Field
 
 from shared.auth import Principal, require_principal
+from shared.circuit import CircuitOpen, agent_breaker
 from shared.config import get_settings
 from shared.db import session_factory
 from shared.errors import AppError, Code
@@ -69,6 +70,15 @@ async def _agent_state(cid: str, tenant_id: str) -> dict:
         return {}
 
 
+async def _agent_post(payload: dict) -> httpx.Response:
+    async with httpx.AsyncClient(timeout=90) as c:
+        return await c.post(
+            f"{AGENT_URL}/v1/agent/run",
+            json=payload,
+            headers={"X-Internal-Token": INTERNAL_TOKEN},
+        )
+
+
 @router.post("/v1/chat/messages", status_code=201)
 async def send_message(body: SendIn, p: Principal = Depends(require_principal)):
     # 限流用短会话；不要在整个 agent 调用（最长 90s）期间占着连接池
@@ -91,16 +101,17 @@ async def send_message(body: SendIn, p: Principal = Depends(require_principal)):
                 "stream_url": f"/v1/chat/stream/{cid}?after={saved['seq']}"}
 
     try:
-        async with httpx.AsyncClient(timeout=90) as c:
-            r = await c.post(
-                f"{AGENT_URL}/v1/agent/run",
-                json={"conversation_id": cid, "tenant_id": p.tenant_id, "user_id": p.user_id,
-                      "text": body.text},
-                headers={"X-Internal-Token": INTERNAL_TOKEN},
-            )
+        payload = {"conversation_id": cid, "tenant_id": p.tenant_id, "user_id": p.user_id,
+                   "text": body.text}
+        r = await agent_breaker.call(
+            _agent_post, payload,
+            failure_check=lambda resp: resp.status_code >= 500,
+        )
         if r.status_code >= 400:
             raise AppError(Code.UPSTREAM_UNAVAILABLE, f"agent 错误 {r.status_code}: {r.text[:200]}")
         result = r.json()
+    except CircuitOpen as e:
+        raise AppError(Code.UPSTREAM_UNAVAILABLE, "agent 熔断中") from e
     except httpx.HTTPError as e:
         raise AppError(Code.UPSTREAM_UNAVAILABLE, f"agent 不可用: {e}") from e
 

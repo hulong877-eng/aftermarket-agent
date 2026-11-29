@@ -9,6 +9,8 @@ import os
 from collections.abc import Awaitable, Callable
 from typing import Any
 
+from shared.circuit import CircuitBreaker, CircuitOpen
+
 TOOL_TIMEOUTS: dict[str, float] = {
     "search_policy": 3.0,
     "get_order": 2.0,
@@ -50,6 +52,25 @@ def guarded(name: str) -> Callable[[Callable[..., Awaitable[dict]]], Callable[..
                 return {"error": "tool_timeout", "tool": name}
             finally:
                 sem.release()
+
+        wrapper.__name__ = fn.__name__
+        wrapper.__doc__ = fn.__doc__
+        return wrapper
+
+    return deco
+
+
+def circuit_guarded(
+    breaker: CircuitBreaker,
+) -> Callable[[Callable[..., Awaitable[dict]]], Callable[..., Awaitable[dict]]]:
+    """熔断打开时返回错误事实，让模型改口，不把 503 抛给用户。"""
+
+    def deco(fn: Callable[..., Awaitable[dict]]) -> Callable[..., Awaitable[dict]]:
+        async def wrapper(*args: Any, **kwargs: Any) -> dict:
+            try:
+                return await breaker.call(fn, *args, **kwargs)
+            except CircuitOpen:
+                return {"error": "依赖熔断中", "tool": fn.__name__}
 
         wrapper.__name__ = fn.__name__
         wrapper.__doc__ = fn.__doc__

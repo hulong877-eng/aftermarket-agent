@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from shared.audit import write_business
 from shared.auth import Principal, create_access_token, require_principal, require_role
+from shared.circuit import CircuitOpen, order_breaker
 from shared.config import get_settings
 from shared.db import get_session
 from shared.errors import AppError, Code
@@ -59,13 +60,23 @@ async def _service_token(tenant_id: str) -> str:
     return create_access_token("svc-ticket", tenant_id, "service")
 
 
-async def _order_facts(tenant_id: str, order_no: str) -> dict:
+async def _order_get(tenant_id: str, order_no: str) -> httpx.Response:
     s = get_settings()
     async with httpx.AsyncClient(timeout=3.0) as c:
-        r = await c.get(
+        return await c.get(
             f"{s.order_url}/v1/orders/{order_no}",
             headers={"Authorization": f"Bearer {await _service_token(tenant_id)}"},
         )
+
+
+async def _order_facts(tenant_id: str, order_no: str) -> dict:
+    try:
+        r = await order_breaker.call(
+            _order_get, tenant_id, order_no,
+            failure_check=lambda resp: resp.status_code >= 500,
+        )
+    except CircuitOpen as e:
+        raise AppError(Code.UPSTREAM_UNAVAILABLE, "订单服务熔断中") from e
     if r.status_code == 404:
         raise AppError(Code.NOT_FOUND, "订单不存在")
     if r.status_code != 200:

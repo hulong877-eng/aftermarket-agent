@@ -12,8 +12,9 @@ import httpx
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from shared.auth import create_access_token
+from shared.circuit import knowledge_breaker, order_breaker
 
-from .tool_guard import guarded
+from .tool_guard import circuit_guarded, guarded
 
 TOOL_SPECS: list[dict] = [
     {
@@ -99,6 +100,7 @@ async def _svc_headers(tenant_id: str) -> dict:
 
 
 @guarded("search_policy")
+@circuit_guarded(knowledge_breaker)
 async def search_policy(tenant_id: str, query: str) -> dict:
     import grpc
 
@@ -124,6 +126,7 @@ async def search_policy(tenant_id: str, query: str) -> dict:
 
 
 @guarded("get_order")
+@circuit_guarded(order_breaker)
 async def get_order(tenant_id: str, order_no: str) -> dict:
     async with httpx.AsyncClient(timeout=3) as c:
         r = await c.get(f"{_order_url()}/v1/orders/{order_no}", headers=await _svc_headers(tenant_id))
@@ -135,6 +138,7 @@ async def get_order(tenant_id: str, order_no: str) -> dict:
 
 
 @guarded("get_shipment")
+@circuit_guarded(order_breaker)
 async def get_shipment(tenant_id: str, order_no: str) -> dict:
     async with httpx.AsyncClient(timeout=3) as c:
         r = await c.get(f"{_order_url()}/v1/shipments/{order_no}", headers=await _svc_headers(tenant_id))
@@ -170,6 +174,7 @@ async def get_ticket_status(tenant_id: str, ticket_id: str | None = None,
 
 
 @guarded("create_ticket")
+@circuit_guarded(order_breaker)
 async def create_ticket(tenant_id: str, conversation_id: str, order_no: str, type_: str, reason: str) -> dict:
     headers = {
         **(await _svc_headers(tenant_id)),

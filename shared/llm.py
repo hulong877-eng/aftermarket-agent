@@ -6,6 +6,8 @@ import os
 
 import httpx
 
+from shared.circuit import CircuitOpen, llm_breaker
+
 
 class LLMError(RuntimeError):
     pass
@@ -23,6 +25,16 @@ async def _post(payload: dict, key: str, base: str, model: str) -> httpx.Respons
             headers={"Authorization": f"Bearer {key}"},
             json=body,
         )
+
+
+async def _guarded_post(payload: dict, key: str, base: str, model: str) -> httpx.Response:
+    try:
+        return await llm_breaker.call(
+            _post, payload, key, base, model,
+            failure_check=lambda r: r.status_code in RETRY_STATUS,
+        )
+    except CircuitOpen as e:
+        raise LLMError(str(e)) from e
 
 
 async def chat(
@@ -81,7 +93,7 @@ async def chat(
         try:
             async with asyncio.timeout(20):
                 async with _sem:
-                    r = await _post(payload, key, base, model)
+                    r = await _guarded_post(payload, key, base, model)
         except TimeoutError as e:
             raise LLMError("模型并发已满，请稍后重试") from e
         except httpx.HTTPError as e:
@@ -108,7 +120,7 @@ async def chat(
     # 备用模型兜底（只试一次）
     if fallback and fallback != model:
         try:
-            r = await _post(payload, key, base, fallback)
+            r = await _guarded_post(payload, key, base, fallback)
             if r.status_code < 400:
                 data = r.json()
                 msg = data["choices"][0]["message"]
