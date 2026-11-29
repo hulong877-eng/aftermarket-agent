@@ -54,7 +54,7 @@
 
 ## 关键设计
 
-- **三层幂等**：HTTP `Idempotency-Key` → 工单唯一键 → 退款唯一键；1000 并发只产生 1 单 1 笔退款。
+- **三层幂等**：HTTP `Idempotency-Key` → 工单唯一键 → 退款唯一键；1000 并发只产生 1 单 1 笔退款（手工脚本验证，非 CI 门禁）。
 
 - **状态机在代码里**：`IDLE→COLLECTING→CONFIRMING→EXECUTING→WAIT_APPROVAL→DONE/HANDOFF`，模型只提议，代码裁决。
 
@@ -64,7 +64,7 @@
 
 - **多租户**：所有业务表带 `tenant_id`，跨租户返回 404；知识库按租户过滤。
 
-- **可观测**：Prometheus 6 服务、Grafana 6 面板 + 3 条告警、OTel→Jaeger 跨服务 trace。
+- **可观测**：Prometheus 6 服务、Grafana 6 面板 + 6 条告警、OTel→Jaeger 跨服务 trace。
 
 ## 快速开始
 
@@ -128,11 +128,11 @@ make smoke                # 端到端冒烟
 
 ```bash
 
-make test          # 28 个单元测试；3 个集成测试默认跳过（需 E2E_BASE）
+make test          # 33 passed；4 个集成测试默认跳过，CI 中带 env 执行
 
 python scripts/smoke.py            # 端到端；DEMO_MODE=0 时跳过故障注入与退款
 
-python scripts/chat_flow.py        # Agent 全链路（真实模型）
+python scripts/chat_flow.py        # Agent 全链路（真实模型，需显式关闭 LLM_MOCK）
 
 python scripts/verify_features.py  # refresh/限流/对账
 

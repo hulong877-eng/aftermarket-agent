@@ -21,31 +21,26 @@ Prometheus 查询：
 sum by (service) (rate(http_requests_total{status=~"5.."}[5m]))
 ```
 
-结果：
+结果（本次观测窗口）：
 
 ```
 order=0.003389830508474576
 ```
 
-说明：单次 503 在 5 分钟窗口里只占很小比例，**低流量下 5xx 比例告警不敏感**，需要配合“错误计数 > N”或更长窗口。这是演练暴露出的告警设计问题。
+说明：单次 503 在 5 分钟窗口里只占很小比例，**低流量下 5xx 比例告警不敏感**，已补 `5xx-error-count`（5 分钟错误数 > 5）作为兜底。
 
 ## Trace
 
 Jaeger 查到 trace：
 
-```
-traceID = 2194eeb42aa17ba8bd024a46b4ecef0c
-spans   = 4
-order span duration = 147,893 µs
-```
-
-对应 span：
-
-```
-GET /v1/orders/{order_no}  (order)  147.9 ms
+```text
+traceID = 7083df9dd7ea098e89c89add276e287c
+span    = GET /v1/orders/{order_no}
+tags    = http.status_code=503, error=True
+duration= 707,562 µs
 ```
 
-从入口到 order 的链路可见，但当前 instrumentation 没有把 HTTP status 写进 span tag，**只能靠日志与状态码关联，不能只看 trace 判断 503**。这是后续要补的点。
+这次是在补完 `SpanStatusMiddleware` 之后重新演练的，Jaeger 里能直接看到 `http.status_code=503` 和 `error=True`，不再需要靠日志猜状态码。
 
 ## 根因
 
@@ -68,7 +63,7 @@ GET /v1/orders/A1001 → 200
 
 ## 后续改进
 
-1. 已补：`SpanStatusMiddleware` 给 span 写 `http.status_code`，5xx 同时打 `error=true`
+1. 已补：`SpanStatusMiddleware` 给 span 写 `http.status_code`；已用 trace `7083df9d…` 复测，order span 上可见 `503` 与 `error=True`
 2. 已补：新增 `5xx-error-count` 告警（5 分钟错误数 > 5），与比例告警并存
 3. 已补 `stream_pending_messages` 指标与“积压 > 100 持续 5 分钟”告警
 4. 已补 `refund_results_total{status}` 计数与“失败率 > 5%”告警

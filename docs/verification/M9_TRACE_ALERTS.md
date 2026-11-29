@@ -10,16 +10,21 @@
 | 日志 | JSON 日志自动带 `trace_id`（取当前 OTel span） | 日志字段可见 |
 | 跨服务 | OTel + httpx 自动注入 `traceparent` | Jaeger 里 chat→agent 同一 trace |
 
-## 二、Grafana 告警规则（3 条）
+## 二、Grafana 告警规则（6 条）
 
 | 规则 | 条件 | for |
 |---|---|---|
 | 5xx 比例过高 | `5xx/总请求 > 5%` | 5m |
+| 5xx 错误数 | `increase(5xx[5m]) > 5` | 5m |
 | P95 延迟过高 | `histogram_quantile(0.95) > 1s` | 5m |
 | 转人工激增 | `increase(agent_handoff_total[5m]) > 20` | 5m |
+| 事件队列积压 | `stream_pending_messages > 100` | 5m |
+| 退款失败率 | `failed / total > 5%` | 5m |
 
 落地方式：`deploy/grafana/provisioning/alerting/rules.yml`，数据源 uid 固定为 `prometheus`。
-验证：`GET /api/v1/provisioning/alert-rules` 返回 **3 条**。
+
+**验证口径**：CI 只做 YAML 解析 + 规则 uid 存在性检查 + Grafana 健康检查；
+没有验证规则在运行时被 Grafana 成功加载，也没有做告警触发测试。
 
 ## 三、模型网关韧性
 
@@ -33,22 +38,24 @@
 
 验证：`tests/unit/test_budget.py` 两个用例通过（超限抛 `BudgetExceeded`、按会话隔离）。
 
-## 四、仍然没做的：Postgres RLS
+## 四、Postgres RLS（已实现，范围有限）
 
-原因：RLS 要同时改**数据库角色**、**连接串**、**每条查询的会话变量**，是一次独立变更窗口，不适合在已经跑通的系统上顺手改。
+迁移 `0007` 已落地：
 
-可执行方案（下一批）：
+1. 创建非超级用户角色 `app_rw`，授予表/序列权限
+2. 对 `tickets`、`approvals`、`refunds` 启用 RLS
+3. 策略：`USING (tenant_id = current_setting('app.tenant_id', true)::uuid)`
+4. ticket 服务连接串使用 `app_rw`；迁移仍用 owner
+5. `get_session` 在事务开头 `SET LOCAL app.tenant_id`；缺 GUC 时不回退
 
-1. 迁移 0007：创建非超级用户角色 `app_rw`，授予表/序列权限；对 `conversations/messages/tickets/orders/refunds` 启用 RLS
-2. 策略：`USING (tenant_id = current_setting('app.tenant_id', true)::uuid)`
-3. 服务连接串换成 `app_rw`；迁移仍用 owner 角色
-4. 中间件从 JWT 或 `X-Tenant-Id`（内部）解析租户，写 contextvar；`get_session` 在每个事务开头 `SET LOCAL app.tenant_id`
-5. 验收：跨租户查询返回 0 行；漏设 GUC 时查询应报错而不是全表返回
+验收：`make rls-check`（以 `app_rw` 运行时连接）验证跨租户 0 行、无 GUC 0 行、跨租户插入被拒。
+
+边界：其余表仍是应用层过滤，不是全库 RLS。
 
 ## 五、测试与回归
 
 ```
-25 passed（新增 token 预算用例）
+33 passed, 4 skipped（集成测试需环境变量）
 SMOKE PASS
 FEATURE CHECK PASS（refresh/限流/对账/AUTO_FIXED）
 CHAT FLOW PASS

@@ -63,5 +63,7 @@ curl -X POST http://127.0.0.1:18001/internal/payments/mock-callback \
 - 没有异步通知重试与补偿任务
 - 没有日终对账文件
 - 没有渠道侧的幂等键语义
+- **不驱动工单状态**：callback 只更新 `refunds.status/callback_version`，不写 outbox，也不改 ticket；同步退款成功后若回调 `FAILED`，`tickets.status` 仍是 `REFUNDED`，状态会分叉
+- 真实渠道需要由 callback 发 outbox 事件，再由 worker 统一同步 ticket/通知，并做对账补偿
 
 真实接入时，以上每一项都要补；这里的价值是证明我知道回调最容易出事的四个点：**验签、重放、重复、乱序**。

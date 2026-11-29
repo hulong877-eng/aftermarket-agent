@@ -53,7 +53,7 @@
 ## 五、诚实标注的缺口
 
 - **Jaeger 已启动（16686）；OTel 在 M7 接入**：M6 当时尚未上报 span，跨服务 trace 从 M7 起可见，见 M7_VERIFICATION.md。
-- Grafana 告警规则在 M9 补齐（3 条，见 M9_TRACE_ALERTS.md）。
+- Grafana 告警规则在 M9 补齐（6 条，见 M9_TRACE_ALERTS.md）。
 - 压测用的是回放消息，不含模型调用；真实模型并发上限未测。
 - 没有做 Redis/Postgres 故障注入，只做了 order 的 503。
 
