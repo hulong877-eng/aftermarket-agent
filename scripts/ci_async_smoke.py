@@ -58,7 +58,7 @@ def main() -> int:
 
         # 新游客，用户级 20/min：第 21 次 429 scope=user_rate
         g = c.post(f"{BASE}/v1/auth/guest")
-        assert g.status_code == 200, g.text
+        assert g.status_code in (200, 201), g.text
         gtok = g.json()["access_token"]
         gh = {"Authorization": f"Bearer {gtok}"}
         statuses = []

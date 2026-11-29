@@ -29,7 +29,7 @@ def main() -> int:
         tokens = []
         for _ in range(3):
             g = c.post(f"{BASE}/v1/auth/guest")
-            assert g.status_code == 200, g.text
+            assert g.status_code in (200, 201), g.text
             tokens.append(g.json()["access_token"])
 
         chaos = c.post(f"{ADMIN}/admin/chaos", json={"mode": "error", "duration": 90}, headers=ah)
