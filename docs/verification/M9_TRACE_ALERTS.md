@@ -1,4 +1,4 @@
-﻿# M9 补齐：trace 关联 / 告警规则 / 模型网关韧性
+# M9 补齐：trace 关联 / 告警规则 / 模型网关韧性
 
 日期：2026-11-29
 
@@ -48,9 +48,16 @@
 4. ticket / order 服务连接串使用 `app_rw`；迁移仍用 owner；`app_rw` 只保留资金链路表的权限
 5. `get_session` 在事务开头 `SET LOCAL app.tenant_id`；缺 GUC 时不回退
 
-验收：`make rls-check`（以 `app_rw` 运行时连接）验证：三张表跨租户 0 行、无 GUC 0 行、跨租户写入被拒、`app_rw` 读 `users` 被拒。
+验收：`make rls-check`（以 `app_rw` 运行时连接）验证：探针表（tickets/orders/refunds）跨租户 0 行、无 GUC 0 行、跨租户写入被拒、`app_rw` 读 `users` 被拒。
 
-边界：`conversations / messages / documents / chunks` 仍是应用层过滤，不是全库 RLS。
+支付回调：`tests/integration/test_callback.py` 在 order 使用 `app_rw` 的前提下跑通（验签、过期、重复、乱序、version=3），
+说明 `0012` 的 `payment_callbacks` INSERT 授权生效。
+
+边界：
+
+- `conversations / messages / documents / chunks` 仍是应用层过滤，不是全库 RLS
+- `payment_callbacks` 有 `tenant_id` 但**未启用 RLS**（回调按 `event_id + tenant` 去重，写入只经内部接口）；
+  `app_rw` 对该表有 CRUD 权限
 
 ## 五、测试与回归
 
