@@ -52,7 +52,7 @@
 
 ```bash
 make up && make seed && make seed-kb
-python scripts/m5_check.py     # API 全流程
+python pytest / tests/integration     # API 全流程
 # 浏览器：http://127.0.0.1:8080/
 # 工作台：http://127.0.0.1:8080/admin.html
 ```

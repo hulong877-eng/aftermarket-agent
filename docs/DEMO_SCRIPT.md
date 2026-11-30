@@ -47,7 +47,7 @@ curl -s http://127.0.0.1:8080/healthz
 在终端跑：
 
 ```bash
-python scripts/load_idempotency.py A1005
+python scripts/bench/load_idempotency.py A1005
 ```
 
 预期：`1000` 次请求，`distinct ticket ids: 1`，`IDEMPOTENCY PASS`。
@@ -74,7 +74,7 @@ python scripts/load_idempotency.py A1005
 ## 7. 故障降级（1 分钟）
 
 ```bash
-python scripts/chaos_drill.py
+python scripts/demo/chaos_drill.py
 ```
 
 预期输出：`status=201 ... 物流查询暂时失败（服务异常）...`，恢复后订单 200。

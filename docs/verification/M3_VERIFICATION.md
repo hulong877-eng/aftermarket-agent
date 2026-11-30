@@ -7,9 +7,9 @@
 | # | 验收项 | 方法 | 结果 |
 |---|---|---|---|
 | 1 | 容器内加载中文 embedding | 挂载宿主 HF 缓存，`BAAI/bge-small-zh-v1.5` | 成功（冷启动 4.79s） |
-| 2 | 文档入库 | `scripts/seed_kb.py` 灌入 3 篇政策文档 | 3 篇 READY，3 个 chunk |
+| 2 | 文档入库 | `scripts/setup/seed_kb.py` 灌入 3 篇政策文档 | 3 篇 READY，3 个 chunk |
 | 3 | 检索相关性 | 问"退款多久到账" | top1 = `refund-policy.md`，score 0.7078 |
-| 4 | REST 与 gRPC 一致 | `scripts/m3_check.py` 对比两边结果 | 来源与分数完全一致 |
+| 4 | REST 与 gRPC 一致 | `pytest（gRPC 已移除）` 对比两边结果 | 来源与分数完全一致 |
 | 5 | gRPC Health | `Health` RPC | `SERVING` |
 | 6 | 租户隔离 | 用随机 tenant 调 gRPC Search | **0 条命中** |
 | 7 | 冷/热延迟 | 重启后首次检索 / 后续检索 | 冷 4.79s（含模型加载），热 23–66ms |
@@ -51,6 +51,6 @@
 make up
 make seed          # 演示租户/订单
 make seed-kb       # 灌知识库并检索自检
-python scripts/m3_check.py
+python pytest（gRPC 已移除）
 python scripts/cold_start.py   # 需先 restart knowledge
 ```

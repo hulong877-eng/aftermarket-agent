@@ -6,13 +6,13 @@
 
 | # | 验收项 | 方法 | 结果 |
 |---|---|---|---|
-| 1 | 小额工单自动通过并退款 | `scripts/smoke.py`：A1003（¥59.90 ≤ 阈值 200） | 201 → APPROVED → **REFUNDED** |
+| 1 | 小额工单自动通过并退款 | `scripts/demo/smoke.py`：A1003（¥59.90 ≤ 阈值 200） | 201 → APPROVED → **REFUNDED** |
 | 2 | 大额工单需审批 | A1002（¥899 > 200） | 201 → **WAIT_APPROVAL** |
 | 3 | 审批后执行退款 | supervisor/admin 调 approve | APPROVED → **REFUNDED** |
 | 4 | HTTP 幂等重放 | 同 Idempotency-Key 二次提交 | 同 ticket_id，`replayed=true` |
 | 5 | 业务幂等（同订单同类型） | 换 Idempotency-Key 重复提交 | 返回原工单，不新建 |
-| 6 | **1000 次并发幂等** | `scripts/load_idempotency.py A1005`（并发 25） | 1000×201，**1 张工单、1 笔退款**，6.77s |
-| 7 | 退款失败 → 重试 → 失败态 | `scripts/failure_drill.py`：chaos=error 后审批 | 3 次重试后 **REFUND_FAILED**，死信 1 条 |
+| 6 | **1000 次并发幂等** | `scripts/bench/load_idempotency.py A1005`（并发 25） | 1000×201，**1 张工单、1 笔退款**，6.77s |
+| 7 | 退款失败 → 重试 → 失败态 | `pytest / scripts/demo/chaos_drill.py`：chaos=error 后审批 | 3 次重试后 **REFUND_FAILED**，死信 1 条 |
 | 8 | 事件投递 | outbox 轮询 → Redis Stream | 未发布 outbox **0** |
 | 9 | 消费去重 | `consumed_events` | 重复事件被跳过 |
 | 10 | 通知落库 | worker 写 `notifications` | 4 条（含退款成功/失败） |
@@ -48,7 +48,7 @@ stream:dead     = 1   （故障演练产生）
 
 ```bash
 make reset-demo                 # 清空工单/退款/事件并重灌种子
-python scripts/smoke.py         # 10+ 项冒烟
-python scripts/load_idempotency.py A1005
-python scripts/failure_drill.py
+python scripts/demo/smoke.py         # 10+ 项冒烟
+python scripts/bench/load_idempotency.py A1005
+python pytest / scripts/demo/chaos_drill.py
 ```

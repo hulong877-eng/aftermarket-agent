@@ -22,11 +22,11 @@
 
 ```bash
 make test
-python scripts/smoke.py
-python scripts/chat_flow.py
-python scripts/verify_features.py
+python scripts/demo/smoke.py
+python scripts/demo/chat_flow.py
+pytest tests/integration
 make load-sse
-python scripts/failure_drill.py
-python scripts/load_idempotency.py A1005
+python pytest / scripts/demo/chaos_drill.py
+python scripts/bench/load_idempotency.py A1005
 python bench/bench_chat.py --n 45 --concurrency 6 --tenants 3
 ```

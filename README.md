@@ -3,8 +3,6 @@
 [![ci](https://github.com/hulong877-eng/aftermarket-agent/actions/workflows/ci.yml/badge.svg)](https://github.com/hulong877-eng/aftermarket-agent/actions/workflows/ci.yml)
 
 > 过程证据在 [docs/verification/README.md](docs/verification/README.md)：M2–M9 的实测记录、失败与修复，不是一次性生成的结论。
->
-> **Frozen at v1.0.0**：功能已冻结，后续只修 bug，不再加功能。
 
 三个可验证数字：
 
@@ -62,7 +60,7 @@
 
 cp .env.example .env      # 填 JWT / INTERNAL / POSTGRES / GRAFANA / PAYMENT_MOCK / DEEPSEEK 六项
 
-make up                   # 构建并启动单进程拓扑（6 个常驻容器，migrate 一次性）
+make up                   # 构建并启动单进程拓扑（8 个常驻容器，migrate 一次性）
 
 make seed                 # 演示租户/用户/订单
 
@@ -120,17 +118,17 @@ make smoke                # 端到端冒烟
 
 make test          # 66 passed；5 个集成测试默认跳过，CI 中带 env 执行
 
-python scripts/smoke.py            # 端到端；DEMO_MODE=0 时跳过故障注入与退款
+python scripts/demo/smoke.py            # 端到端；DEMO_MODE=0 时跳过故障注入与退款
 
-python scripts/chat_flow.py        # Agent 全链路（真实模型，需显式关闭 LLM_MOCK）
+python scripts/demo/chat_flow.py        # Agent 全链路（真实模型，需显式关闭 LLM_MOCK）
 
-python scripts/verify_features.py  # refresh/限流/对账
+pytest tests/integration  # refresh/限流/对账
 
 make load-sse                      # 100 并发 SSE
 
-python scripts/failure_drill.py    # 退款失败 → REFUND_FAILED
+python pytest / scripts/demo/chaos_drill.py    # 退款失败 → REFUND_FAILED
 
-python scripts/load_idempotency.py A1005   # 1000 并发同键，断言 1 单 1 退款
+python scripts/bench/load_idempotency.py A1005   # 1000 并发同键，断言 1 单 1 退款
 
 python bench/bench_chat.py --n 45 --concurrency 6 --tenants 3   # QPS/P50/P95/P99
 

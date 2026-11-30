@@ -53,7 +53,7 @@
 
 ```bash
 make up
-python scripts/verify_features.py   # refresh/限流/对账
-python scripts/smoke.py             # 12 项
-python scripts/chat_flow.py         # Agent 全链路
+pytest tests/integration   # refresh/限流/对账
+python scripts/demo/smoke.py             # 12 项
+python scripts/demo/chat_flow.py         # Agent 全链路
 ```

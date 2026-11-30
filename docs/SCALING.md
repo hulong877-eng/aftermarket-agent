@@ -14,7 +14,7 @@ nginx（8080 入口）
 migrate（一次性）
 ```
 
-常驻 6 个容器；`app` 的 PID 1 是 uvicorn，不再有 gateway/chat/agent/ticket/order/knowledge 独立进程。
+常驻 8 个容器；`app` 的 PID 1 是 uvicorn，不再有 gateway/chat/agent/ticket/order/knowledge 独立进程。
 
 ## 连接数
 

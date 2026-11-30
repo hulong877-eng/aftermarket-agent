@@ -50,6 +50,6 @@
 make up
 make seed
 make seed-kb
-python scripts/chat_flow.py     # 全链路（自动建新订单）
+python scripts/demo/chat_flow.py     # 全链路（自动建新订单）
 python scripts/debug_flow.py    # 逐轮打印
 ```

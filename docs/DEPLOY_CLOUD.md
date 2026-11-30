@@ -8,7 +8,7 @@
 
 ```bash
 # 确保本地是最新代码，并且测试通过
-make test && python scripts/smoke.py
+make test && python scripts/demo/smoke.py
 ```
 
 代码用 Git 同步（推荐），没有远端仓库就先建一个私有仓库：
@@ -49,7 +49,7 @@ python3 -c 'import secrets;print(secrets.token_urlsafe(48))'
 ### 3. 一键部署
 
 ```bash
-bash scripts/deploy.sh --seed
+bash scripts/ops/deploy.sh --seed
 ```
 
 脚本会：检查内存/磁盘 → 安装 Docker → 校验 .env → 构建启动 → 等待健康 → 写演示数据 → 自检。
@@ -105,7 +105,7 @@ docker compose --project-directory . -f deploy/compose.yml up -d --build chat   
 | 前端 `web/` | `git pull` 即可（nginx 挂载目录） |
 | `.env` / compose | `up -d` |
 | 数据库迁移 | `docker compose run --rm migrate` |
-| 全量 | `bash scripts/deploy.sh --no-build` |
+| 全量 | `bash scripts/ops/deploy.sh --no-build` |
 
 **不要** `docker compose down -v`，会删数据卷。
 
@@ -122,7 +122,7 @@ docker compose --project-directory . -f deploy/compose.yml up -d --build
 
 ## 四、小内存（2C4G）
 
-- 用 `scripts/deploy.sh` 会自动加 4G swap
+- 用 `scripts/ops/deploy.sh` 会自动加 4G swap
 - 不要在服务器上构建：本地构建推阿里云 ACR，服务器只 `docker compose pull`
 - 关掉 Jaeger：`docker compose stop jaeger`，或从 compose 里注释
 - 不要开多副本
@@ -134,7 +134,7 @@ docker compose --project-directory . -f deploy/compose.yml up -d --build
 | 注册 500，日志报 `Name or service not known` | Docker 守护进程重启后内嵌 DNS 失效 | `docker compose down && docker compose up -d` 重建网络 |
 | 拉基础镜像超时 | Docker Hub 不可达 | 配镜像源：`/etc/docker/daemon.json` 加 `registry-mirrors` |
 | 8080 打不开 | 安全组未放行 | 控制台加规则 |
-| 知识库检索为空 | 没跑 seed_kb | `docker compose exec -T -e BASE=http://nginx gateway python -m scripts.seed_kb`（或在宿主机 `python3 scripts/seed_kb.py`） |
+| 知识库检索为空 | 没跑 seed_kb | `docker compose exec -T -e BASE=http://nginx gateway python -m scripts.setup.seed_kb`（或在宿主机 `python3 scripts/setup/seed_kb.py`） |
 | 模型报 401 | `.env` key 错误或未加载 | 检查 `docker compose exec agent env | grep DEEPSEEK` |
 | 磁盘满 | 镜像/日志堆积 | `docker system prune -af`，并给日志加轮转 |
 
@@ -165,7 +165,7 @@ ALTER ROLE app_rw WITH PASSWORD '新密码';
 ```bash
 # crontab -e
 0 4 * * * cd /opt/aftermarket-agent && docker compose --project-directory . \
-  -f deploy/compose.yml exec -T gateway python -m scripts.cleanup_guests --apply >> /var/log/guest-cleanup.log 2>&1
+  -f deploy/compose.yml exec -T app python -m scripts.ops.cleanup_guests --apply >> /var/log/guest-cleanup.log 2>&1
 ```
 
 先不加 `--apply` 跑一次看统计。
