@@ -19,7 +19,7 @@ jobs:
       - name: Lint
         run: ruff check .
       - name: Unit tests
-        run: pytest -q tests/unit tests/test_health.py tests/test_grpc_smoke.py
+        run: pytest -q tests/unit tests/test_health.py tests/boundaries
       - name: Dependency audit
         run: make audit
       - name: Frontend checks
@@ -36,13 +36,14 @@ jobs:
     env:
       POSTGRES_PASSWORD: ci-password
       INTERNAL_TOKEN: ci-internal-token-0123456789-abcdef
-      GRAFANA_PASSWORD: ci-grafana
       DEMO_MODE: "1"
       LLM_MOCK: "1"
       PIP_INDEX_URL: https://pypi.org/simple
       PAYMENT_MOCK_SECRET: ci-payment-secret-0123456789
       LOGIN_RATE_PER_MINUTE: "100"
       GUEST_PER_HOUR: "200"
+      DATABASE_URL: postgresql+asyncpg://app:ci-password@127.0.0.1:15432/aftermarket
+      DATABASE_RW_URL: postgresql+asyncpg://app_rw:ci-password@127.0.0.1:15432/aftermarket
     steps:
       - uses: actions/checkout@v4
       - name: Prepare .env
@@ -51,44 +52,33 @@ jobs:
           sed -i "s|^JWT_SECRET=.*|JWT_SECRET=ci-jwt-secret-0123456789-abcdefghijklmnop|" .env
           sed -i "s|^INTERNAL_TOKEN=.*|INTERNAL_TOKEN=ci-internal-token-0123456789-abcdef|" .env
           sed -i "s|^POSTGRES_PASSWORD=.*|POSTGRES_PASSWORD=ci-password|" .env
-          sed -i "s|^GRAFANA_PASSWORD=.*|GRAFANA_PASSWORD=ci-grafana|" .env
           sed -i "s|^PAYMENT_MOCK_SECRET=.*|PAYMENT_MOCK_SECRET=ci-payment-secret-0123456789|" .env
       - name: Compose config
         run: docker compose --project-directory . -f deploy/compose.yml config -q
       - name: Build and migrate
         timeout-minutes: 40
         run: |
-          docker compose --project-directory . -f deploy/compose.yml up -d --build postgres redis
+          docker compose --project-directory . -f deploy/compose.yml up -d --build postgres redis chroma
           docker compose --project-directory . -f deploy/compose.yml run --rm --build migrate
-          docker compose --project-directory . -f deploy/compose.yml up -d --build \
-            gateway chat agent ticket order worker knowledge nginx prometheus grafana
-          for i in $(seq 1 30); do
-            curl -fsS http://127.0.0.1:8080/healthz && break || sleep 2
+          docker compose --project-directory . -f deploy/compose.yml up -d --build app worker nginx
+          for i in $(seq 1 45); do
+            curl -fsS http://127.0.0.1:8080/readyz && break || sleep 2
           done
-          curl -fsS http://127.0.0.1:8080/healthz >/dev/null
-          curl -fsS http://127.0.0.1:9090/-/healthy >/dev/null
-          for i in $(seq 1 30); do
-            curl -fsS http://127.0.0.1:3000/api/health >/dev/null && break || sleep 2
-          done
-          curl -fsS http://127.0.0.1:3000/api/health >/dev/null
+          curl -fsS http://127.0.0.1:8080/readyz >/dev/null
       - name: Worker import check
         run: |
-          docker run --rm --env-file .env aftermarket-worker:dev \
-            python -c "import worker.chat_jobs; print('worker import ok')"
-          docker compose --project-directory . -f deploy/compose.yml exec -T gateway \
-            python -m scripts.seed
+          docker run --rm --env-file .env aftermarket-mono:dev \
+            python -c "import worker.main; print('worker import ok')"
+      - name: Seed
+        run: docker compose --project-directory . -f deploy/compose.yml exec -T app python -m scripts.seed
       - name: P0 checks
-        run: |
-          docker compose --project-directory . -f deploy/compose.yml exec -T gateway \
-            python -m scripts.p0_check
+        run: docker compose --project-directory . -f deploy/compose.yml exec -T app python -m scripts.p0_check
       - name: RLS checks
-        run: |
-          docker compose --project-directory . -f deploy/compose.yml exec -T gateway \
-            python -m scripts.rls_check
+        run: docker compose --project-directory . -f deploy/compose.yml exec -T app python -m scripts.rls_check
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
-      - name: Refund E2E
+      - name: Integration
         run: |
           pip install -r requirements-core.txt httpx pytest
           E2E_BASE=http://127.0.0.1:8080 E2E_ADMIN=http://127.0.0.1:18001 \
@@ -101,20 +91,15 @@ jobs:
       - name: Smoke
         run: |
           docker compose --project-directory . -f deploy/compose.yml exec -T \
-            -e BASE=http://nginx -e ADMIN_BASE=http://order:8000 gateway python -m scripts.smoke
+            -e BASE=http://nginx -e ADMIN_BASE=http://app:8000 app python -m scripts.smoke
       - name: Async chat smoke
         env:
           CHAT_ASYNC: "1"
         run: |
-          docker compose --project-directory . -f deploy/compose.yml up -d chat worker nginx
+          docker compose --project-directory . -f deploy/compose.yml up -d --force-recreate app worker nginx
           for i in $(seq 1 30); do
-            code=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8080/healthz || true)
+            code=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8080/readyz || true)
             [ "$code" = "200" ] && break || sleep 2
-          done
-          for i in $(seq 1 30); do
-            docker compose --project-directory . -f deploy/compose.yml exec -T chat \
-              python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz')" \
-              >/dev/null 2>&1 && break || sleep 2
           done
           docker compose --project-directory . -f deploy/compose.yml restart nginx
           sleep 2
@@ -130,11 +115,10 @@ jobs:
         env:
           CHAT_ASYNC: "0"
         run: |
-          docker compose --project-directory . -f deploy/compose.yml up -d chat worker nginx
+          docker compose --project-directory . -f deploy/compose.yml up -d --force-recreate app worker nginx
           for i in $(seq 1 30); do
-            docker compose --project-directory . -f deploy/compose.yml exec -T chat \
-              python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz')" \
-              >/dev/null 2>&1 && break || sleep 2
+            code=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8080/readyz || true)
+            [ "$code" = "200" ] && break || sleep 2
           done
           docker compose --project-directory . -f deploy/compose.yml restart nginx
           sleep 2
