@@ -14,6 +14,7 @@ from typing import Any
 from sqlalchemy import text
 
 from shared.db import session_factory
+from shared.errors import AppError, Code
 from shared.limits import client as redis_client
 from shared.llm import LLMError, chat
 
@@ -143,9 +144,10 @@ async def load_state(conversation_id: str, tenant_id: str | None = None) -> dict
     return {"state": "IDLE", "intent": None, "slots": {}, "pending": {}, "clarify_count": 0, "version": 0}
 
 
-async def save_state(conversation_id: str, tenant_id: str, st: dict) -> None:
+async def save_state(conversation_id: str, tenant_id: str, st: dict,
+                     expected_version: int | None = None) -> None:
     async with session_factory()() as db:
-        await db.execute(
+        result = await db.execute(
             text(
                 """
                 INSERT INTO conversation_states
@@ -160,15 +162,19 @@ async def save_state(conversation_id: str, tenant_id: str, st: dict) -> None:
                     version = conversation_states.version + 1,
                     updated_at = now()
                 WHERE conversation_states.tenant_id = EXCLUDED.tenant_id
+                  AND (CAST(:v AS int) IS NULL OR conversation_states.version = CAST(:v AS int))
                 """
             ),
             {
                 "c": conversation_id, "t": tenant_id, "s": st["state"], "i": st.get("intent"),
                 "slots": json.dumps(st.get("slots") or {}, ensure_ascii=False),
                 "pending": json.dumps(st.get("pending") or {}, ensure_ascii=False),
-                "cc": int(st.get("clarify_count") or 0),
+                "cc": int(st.get("clarify_count") or 0), "v": expected_version,
             },
         )
+        if expected_version is not None and result.rowcount == 0:
+            await db.rollback()
+            raise AppError(Code.STATE_CONFLICT, "会话状态已被其他副本更新，请重试")
         await db.commit()
 
 
@@ -430,7 +436,8 @@ async def run_turn(tenant_id: str, conversation_id: str, user_text: str) -> dict
     merged_slots.update(result.get("entities") or {})
     result["state"]["slots"] = merged_slots
 
-    await save_state(conversation_id, tenant_id, result["state"])
+    await save_state(conversation_id, tenant_id, result["state"],
+                     expected_version=int(st.get("version") or 0))
     result["state_value"] = result["state"]["state"]
     result.pop("state", None)
     TURNS.labels("handoff" if result["state_value"] == "HANDOFF" else "success").inc()

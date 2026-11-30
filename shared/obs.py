@@ -71,6 +71,7 @@ class ContextMiddleware(BaseHTTPMiddleware):
         http_requests.labels(self.service, route_path, str(response.status_code)).inc()
         http_latency.labels(self.service, route_path).observe(elapsed)
         response.headers[REQUEST_ID] = request_id
+        response.headers["X-Instance"] = os.environ.get("HOSTNAME", "unknown")
         trace_id = _current_trace_id()
         if trace_id:
             response.headers["X-Trace-Id"] = trace_id
