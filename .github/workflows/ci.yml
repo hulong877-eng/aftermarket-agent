@@ -42,6 +42,7 @@ jobs:
       PIP_INDEX_URL: https://pypi.org/simple
       PAYMENT_MOCK_SECRET: ci-payment-secret-0123456789
       LOGIN_RATE_PER_MINUTE: "100"
+      GUEST_PER_HOUR: "200"
     steps:
       - uses: actions/checkout@v4
       - name: Prepare .env
@@ -134,5 +135,7 @@ jobs:
               >/dev/null 2>&1 && break || sleep 2
           done
           python scripts/ci_tool_timeout.py
+      - name: Tool parallel smoke
+        run: python scripts/ci_tool_parallel.py
       - name: Circuit chaos smoke
         run: python scripts/ci_circuit.py

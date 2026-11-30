@@ -198,12 +198,13 @@ async def main() -> None:
 
     start_http_server(int(os.environ.get("WORKER_METRICS_PORT", "9101")))
     log.info("worker started")
-    tasks = []
-    if os.environ.get("CHAT_ASYNC", "0") == "1":
-        from worker.chat_jobs import chat_loop, reaper_loop
+    from worker.chat_jobs import chat_loop, fail_disabled_pending, reaper_loop
 
-        tasks = [asyncio.create_task(chat_loop(stop)),
-                 asyncio.create_task(reaper_loop(stop))]
+    tasks = [asyncio.create_task(reaper_loop(stop))]
+    if s.chat_async:
+        tasks.append(asyncio.create_task(chat_loop(stop)))
+    else:
+        await fail_disabled_pending()
     last_reclaim = 0.0
     last_pending = 0.0
     async with httpx.AsyncClient(timeout=5.0) as http:

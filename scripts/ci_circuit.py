@@ -32,6 +32,10 @@ def main() -> int:
             assert g.status_code in (200, 201), g.text
             tokens.append(g.json()["access_token"])
 
+        before = metric('sum(http_requests_total{service="order",'
+                        'route=~"/v1/(orders|shipments).*"})')
+        before_short = metric('sum(circuit_short_circuited_total{dep="order"})')
+
         chaos = c.post(f"{ADMIN}/admin/chaos", json={"mode": "error", "duration": 90}, headers=ah)
         assert chaos.status_code == 200, chaos.text
         statuses = []
@@ -46,14 +50,30 @@ def main() -> int:
 
         assert set(statuses) == {201}, statuses
         time.sleep(7)
-        short = metric('increase(circuit_short_circuited_total{dep="order"}[3m])')
-        hits = metric('sum(increase(http_requests_total{service="order",'
-                      'route=~"/v1/(orders|shipments).*"}[3m]))')
+        after = metric('sum(http_requests_total{service="order",'
+                       'route=~"/v1/(orders|shipments).*"})')
+        after_short = metric('sum(circuit_short_circuited_total{dep="order"})')
+        hits = after - before
+        short = after_short - before_short
+        assert 37 <= hits + short <= 43, (hits, short)
         assert short > 0, short
-        assert hits < N, (hits, N)
-        ratio = short / N * 100
+        ratio = short / (short + hits) * 100
         print(f"downstream_hits={hits:.0f} total_requests={N} short_circuited={short:.0f}")
         print(f"circuit PASS open_ratio={ratio:.0f}%")
+
+        # 恢复路径：OPEN 30 秒后放一个探测，成功应回 CLOSED
+        time.sleep(35)
+        for _ in range(5):
+            r = c.post(f"{BASE}/v1/chat/messages", headers={"Authorization": f"Bearer {tokens[0]}"},
+                       json={"text": "查下 A1001 的物流"})
+            assert r.status_code == 201, r.text
+        time.sleep(6)
+        state = metric('max(circuit_state{dep="order"})')
+        recovered = metric('sum(http_requests_total{service="order",'
+                           'route=~"/v1/(orders|shipments).*"})') - after
+        assert state == 0, state
+        assert 4 <= recovered <= 6, recovered
+        print(f"recovered=true downstream_hits_after={recovered:.0f} circuit_state={state:.0f}")
         return 0
 
 

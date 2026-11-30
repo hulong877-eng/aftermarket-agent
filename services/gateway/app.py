@@ -151,7 +151,7 @@ async def guest(request: Request, db: AsyncSession = Depends(get_session)):
     n = await _r().incr(key)
     if n == 1:
         await _r().expire(key, 3600)
-    if n > 10:
+    if n > int(os.environ.get("GUEST_PER_HOUR", "10")):
         raise AppError(Code.RATE_LIMITED, "游客体验过于频繁，请稍后再试")
 
     suffix = uuid.uuid4().hex[:8]

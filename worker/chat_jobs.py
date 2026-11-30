@@ -93,15 +93,26 @@ async def consume_once() -> bool:
 
 
 async def chat_loop(stop: asyncio.Event) -> None:
+    """最多 4 个 job 并发；claim 的 SKIP LOCKED 保证不会重复处理同一 job。"""
     while not stop.is_set():
         try:
             await _set_pending()
-            worked = await consume_once()
-            if not worked:
+            results = await asyncio.gather(*(consume_once() for _ in range(4)))
+            if not any(results):
                 await asyncio.sleep(0.5)
         except Exception:  # noqa: BLE001
             log.exception("chat job loop error")
             await asyncio.sleep(1)
+
+
+async def fail_disabled_pending() -> None:
+    """CHAT_ASYNC=0：启动时把遗留 PENDING 标失败，避免静默堆积。"""
+    async with session_factory()() as db:
+        await db.execute(
+            text("UPDATE chat_jobs SET status = 'FAILED', error = 'async disabled', "
+                 "finished_at = now(), updated_at = now() WHERE status = 'PENDING'")
+        )
+        await db.commit()
 
 
 async def reaper_loop(stop: asyncio.Event) -> None:
@@ -114,11 +125,20 @@ async def reaper_loop(stop: asyncio.Event) -> None:
                         text("UPDATE chat_jobs SET status = 'FAILED', error = 'timeout', "
                              "finished_at = now(), updated_at = now() "
                              "WHERE status = 'RUNNING' AND started_at < now() - interval '180 seconds' "
-                             "RETURNING id, tenant_id, conversation_id")
+                             "RETURNING id, tenant_id, conversation_id, started_at")
                     )
                 ).mappings().all()
                 await db.commit()
             for row in rows:
+                async with session_factory()() as db:
+                    already = await db.scalar(
+                        text("SELECT 1 FROM messages WHERE conversation_id = :c "
+                             "AND role = 'assistant' AND created_at >= :s LIMIT 1"),
+                        {"c": row["conversation_id"], "s": row["started_at"]},
+                    )
+                if already:
+                    log.warning("chat job %s reaped but assistant already exists", row["id"])
+                    continue
                 await add_message(row["tenant_id"], row["conversation_id"],
                                   "assistant", FALLBACK, "bot")
                 FAILED_JOBS.inc()

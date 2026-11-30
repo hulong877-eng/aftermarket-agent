@@ -53,25 +53,26 @@ async def chat(
         last_user = next((m.get("content", "") for m in reversed(messages) if m.get("role") == "user"), "")
         tool_msgs = [m for m in messages if m.get("role") == "tool"]
         if tool_msgs:
-            return {"content": f"（演示模式）查询结果：{tool_msgs[-1].get('content', '')[:200]}",
+            joined = " | ".join(m.get("content", "") for m in tool_msgs)[:400]
+            return {"content": f"（演示模式）查询结果：{joined}",
                     "tool_calls": [], "usage": {"prompt_tokens": 0, "completion_tokens": 0}}
 
         order = _re.search(r"[A-Z]\d{3,}", last_user)
-        call = None
+        calls: list[tuple[str, dict]] = []
         if order and any(k in last_user for k in ("物流", "快递", "签收", "到哪")):
-            call = ("get_shipment", {"order_no": order.group(0)})
+            calls.append(("get_shipment", {"order_no": order.group(0)}))
         elif order:
-            call = ("get_order", {"order_no": order.group(0)})
-        elif any(k in last_user for k in ("政策", "退款", "运费", "保修", "七天")):
-            call = ("search_policy", {"query": last_user[:40]})
-        if call:
+            calls.append(("get_order", {"order_no": order.group(0)}))
+        if any(k in last_user for k in ("政策", "退款", "运费", "保修", "七天")):
+            calls.append(("search_policy", {"query": last_user[:40]}))
+        if calls:
             return {
                 "content": "",
                 "tool_calls": [{
                     "id": f"mock-{_uuid.uuid4().hex[:8]}", "type": "function",
-                    "function": {"name": call[0],
-                                 "arguments": _json.dumps(call[1], ensure_ascii=False)},
-                }],
+                    "function": {"name": name,
+                                 "arguments": _json.dumps(args, ensure_ascii=False)},
+                } for name, args in calls],
                 "usage": {"prompt_tokens": 0, "completion_tokens": 0},
             }
         return {"content": "（演示模式）当前未配置模型，可查询政策、订单与物流；退款请提供订单号。",

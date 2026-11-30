@@ -5,6 +5,7 @@
 """
 from __future__ import annotations
 
+import asyncio
 import json
 import os
 import re
@@ -179,6 +180,40 @@ def _cite_check(answer: str, facts: list[str]) -> str:
     return answer
 
 
+READONLY_TOOLS = {"search_policy", "get_order", "get_shipment", "get_ticket_status"}
+
+
+async def _run_tool_calls(tool_calls: list[dict], tenant_id: str,
+                          conversation_id: str) -> list[dict]:
+    """只读工具同轮并行；create_ticket 等只读全部完成后串行。"""
+    prepared: list[dict] = []
+    for tc in tool_calls:
+        name = tc["function"]["name"]
+        try:
+            args = json.loads(tc["function"]["arguments"] or "{}")
+        except json.JSONDecodeError:
+            args = {}
+        prepared.append({"tc": tc, "name": name, "args": args})
+
+    async def one(item: dict) -> dict:
+        try:
+            return await tools.execute(item["name"], item["args"], tenant_id, conversation_id)
+        except Exception as e:  # noqa: BLE001 - 单工具失败不拖同批
+            return {"error": f"{type(e).__name__}: {e}"}
+
+    readonly = [p for p in prepared if p["name"] in READONLY_TOOLS]
+    if readonly:
+        results = await asyncio.gather(*(one(p) for p in readonly), return_exceptions=True)
+        for item, result in zip(readonly, results, strict=True):
+            item["result"] = ({"error": f"{type(result).__name__}: {result}"}
+                              if isinstance(result, BaseException) else result)
+
+    for item in prepared:
+        if item["name"] not in READONLY_TOOLS:
+            item["result"] = await one(item)
+    return prepared
+
+
 async def _tool_loop(tenant_id: str, conversation_id: str, user_text: str, intent: str) -> dict:
     user_text = user_text[:1000]          # 上下文预算：单轮输入上限
     messages: list[dict[str, Any]] = [
@@ -205,15 +240,11 @@ async def _tool_loop(tenant_id: str, conversation_id: str, user_text: str, inten
 
         messages.append({"role": "assistant", "content": r["content"] or "",
                          "tool_calls": r["tool_calls"]})
-        for tc in r["tool_calls"]:
-            name = tc["function"]["name"]
-            try:
-                args = json.loads(tc["function"]["arguments"] or "{}")
-            except json.JSONDecodeError:
-                args = {}
+        for item in await _run_tool_calls(r["tool_calls"], tenant_id, conversation_id):
+            tc, name, args, result = item["tc"], item["name"], item["args"], item["result"]
             events.append({"event": "stage", "data": {"stage": f"tool:{name}"}})
-            result = await tools.execute(name, args, tenant_id, conversation_id)
-            status = "timeout" if result.get("error") == "tool_timeout" else ("error" if "error" in result else "ok")
+            status = "timeout" if result.get("error") == "tool_timeout" else (
+                "error" if "error" in result else "ok")
             TOOLS.labels(name, status).inc()
             if args.get("order_no"):
                 entities["last_order_no"] = args["order_no"]

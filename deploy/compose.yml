@@ -88,6 +88,7 @@ services:
     image: aftermarket-gateway:dev
     env_file: *id001
     environment:
+      GUEST_PER_HOUR: ${GUEST_PER_HOUR:-10}
       LOGIN_RATE_PER_MINUTE: ${LOGIN_RATE_PER_MINUTE:-10}
       APP_MODE: gateway
       DATABASE_URL: postgresql+asyncpg://app:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD
