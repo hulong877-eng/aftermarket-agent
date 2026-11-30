@@ -18,6 +18,6 @@ select = ["E", "F", "I", "UP", "B"]
 ignore = ["B008"]
 
 [tool.ruff.lint.per-file-ignores]
-"shared/proto/*" = ["E501"]
+# 已删除 shared/proto，保留 lint 配置时不再需要该目录例外
 "db/migrations/*" = ["E501"]
 "experiments/*" = ["E501"]

@@ -6,9 +6,9 @@
 
 三个可验证数字：
 
-- 一致性：1000 并发重复提交 → 1 单 1 退款
-- 安全：5 张资金表 RLS，跨租户读 0 行、跨租户写被拒
-- 性能：45 请求 P95 592ms；列表查询索引 38.5ms → 0.14ms
+- 一致性：1000 并发重复提交 → 1 单 1 退款（微服务版本实测）
+- 安全：5 张资金表 RLS，跨租户读 0 行、跨租户写被拒（当前版本）
+- 性能：列表查询索引 38.5ms → 0.14ms（当前版本）
 
 一个可单机部署的多租户售后 Agent：消费者聊天咨询/查单/申请退款，客服处理工单，主管审批大额退款。
 
@@ -52,7 +52,7 @@
 
 - **多租户**：所有业务表带 `tenant_id`，跨租户返回 404；知识库按租户过滤。
 
-- **可观测**：app/worker 暴露 Prometheus 指标；mono 默认不启动 Prometheus/Grafana/Jaeger。
+- **可观测**：app 与 worker 暴露 Prometheus 指标，Grafana 6 面板 + 告警；Jaeger 未启动（无 trace 后端）。
 
 ## 快速开始
 
@@ -81,8 +81,6 @@ make smoke                # 端到端冒烟
 | Grafana | http://127.0.0.1:3000/d/aftermarket（仅服务器本机） |
 
 | Prometheus | http://127.0.0.1:9090/targets（仅服务器本机） |
-
-| Jaeger | http://127.0.0.1:16686（仅服务器本机） |
 
 > 以上监控端口只绑定**服务器本机 127.0.0.1**，需 `ssh -L` 隧道访问；公网只开放 8080。
 
@@ -162,13 +160,11 @@ RLS 覆盖资金五表（tickets/approvals/refunds/orders/shipments）；单进�
 
 |---|---|
 
-| [docs/SYSTEM_DESIGN.md](docs/SYSTEM_DESIGN.md) | 概要设计：分层、选型、拆分、通信、非功能 |
-
-| [docs/FINAL_DESIGN.md](docs/FINAL_DESIGN.md) | 详细设计：接口、DDL、状态迁移、错误码 |
+| [docs/archive/](docs/archive/) | 历史设计（微服务版），仅保留演进记录 |
 
 | [docs/METHODOLOGY.md](docs/METHODOLOGY.md) | 从项目中抽出的可复用方法论 |
 
-| [docs/adr/](docs/adr/) | 关键决策记录（gRPC、代码组织与锁） |
+| [docs/adr/](docs/adr/) | 关键决策记录（单体化、代码组织与锁） |
 
 | [docs/verification/](docs/verification/) | 每个阶段的验收记录与实测数据 |
 

@@ -11,7 +11,9 @@ postgres
 redis
 chroma
 nginx（8080 入口）
-migrate（一次性）
+prometheus（9090，仅本机）
+grafana（3000，仅本机）
+migrate（一次性，不计入常驻）
 ```
 
 常驻 8 个容器；`app` 的 PID 1 是 uvicorn，不再有 gateway/chat/agent/ticket/order/knowledge 独立进程。
