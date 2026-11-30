@@ -1,8 +1,8 @@
-"""P0 安全自检：在容器网络内验证，不依赖公网。
+"""P0 安全自检：验证跨租户边界，不再验证内部令牌/gRPC。
 
 用法：
     docker compose --project-directory . -f deploy/compose.yml \
-      exec -T gateway python -m scripts.p0_check
+      exec -T app python -m scripts.p0_check
 """
 from __future__ import annotations
 
@@ -11,9 +11,12 @@ import sys
 import uuid
 
 import httpx
+from sqlalchemy import text
+
+from shared.auth import create_access_token
+from shared.db import system_session
 
 ok = True
-WRONG = "wrong-token-" + "x" * 40
 NGINX = "http://nginx"
 
 
@@ -25,20 +28,6 @@ def check(name: str, cond: bool, extra: str = "") -> None:
 
 async def main() -> int:
     async with httpx.AsyncClient(timeout=30) as c:
-        r = await c.post(
-            "http://agent:8000/v1/agent/run",
-            json={"conversation_id": str(uuid.uuid4()), "tenant_id": str(uuid.uuid4()),
-                  "user_id": str(uuid.uuid4()), "text": "hi"},
-            headers={"X-Internal-Token": WRONG},
-        )
-        check("agent 拒绝错误内部令牌", r.status_code == 401, f"status={r.status_code}")
-
-        r = await c.get(
-            f"http://agent:8000/v1/agent/state/{uuid.uuid4()}",
-            headers={"X-Internal-Token": WRONG, "X-Tenant-Id": str(uuid.uuid4())},
-        )
-        check("agent state 拒绝错误内部令牌", r.status_code == 401, f"status={r.status_code}")
-
         # 跨租户：新注册租户经 nginx 访问 demo 的订单，必须 404（不是路由缺失）
         email = f"p0-{uuid.uuid4().hex[:8]}@example.com"
         r = await c.post(f"{NGINX}/v1/auth/register",
@@ -51,10 +40,6 @@ async def main() -> int:
             check("跨租户订单 404", r2.status_code == 404, f"status={r2.status_code}")
 
             # 跨租户接管：直接构造 A 的会话（不依赖模型），B 租户必须拿不到
-            from sqlalchemy import text
-
-            from shared.db import system_session
-
             cid_a = None
             async with system_session() as db:
                 row = (await db.execute(text(
@@ -78,7 +63,15 @@ async def main() -> int:
             else:
                 check("跨租户 handoff 被拒", False, "demo 租户/用户不存在")
 
+            # 不带租户上下文：查询接口只能返回空/404，不能变成全表
+            no_tenant = create_access_token("p0-no-tenant", None, "customer")
+            r5 = await c.get(f"{NGINX}/v1/tickets",
+                             headers={"Authorization": f"Bearer {no_tenant}"})
+            body = r5.json() if r5.status_code == 200 else {}
+            check("无租户上下文返回空/404", r5.status_code in (404, 200) and
+                  (r5.status_code == 404 or body.get("items") == []),
+                  f"status={r5.status_code}")
 
-# gRPC 已移除；模块边界由 tests/boundaries/test_no_internal_http.py 覆盖。
+
 if __name__ == "__main__":
     sys.exit(asyncio.run(main()))
