@@ -5,6 +5,7 @@
 """
 from __future__ import annotations
 
+import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
@@ -13,6 +14,8 @@ from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 from .config import get_settings
 from .tenant import current_tenant
+
+log = logging.getLogger(__name__)
 
 _owner_engine: AsyncEngine | None = None
 _owner_factory: async_sessionmaker[AsyncSession] | None = None
@@ -36,7 +39,12 @@ def engine() -> AsyncEngine:
 def rw_engine() -> AsyncEngine:
     global _rw_engine
     if _rw_engine is None:
-        url = get_settings().database_rw_url or get_settings().database_url
+        settings = get_settings()
+        url = settings.database_rw_url or settings.database_url
+        if not settings.database_rw_url:
+            log.warning("DATABASE_RW_URL 未设置，tenant_session 回退 owner：RLS 不生效")
+            if settings.require_rw_url:
+                raise RuntimeError("DATABASE_RW_URL 未设置，RLS 不生效，拒绝启动")
         _rw_engine = create_async_engine(
             url,
             pool_size=5,
