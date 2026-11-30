@@ -177,13 +177,18 @@ async def requeue_due(r) -> int:
     payloads = await r.zrangebyscore(DELAYED, "-inf", now, start=0, num=10)
     moved = 0
     for payload in payloads:
+        # 先 ZREM 再 XADD：极小概率在两步之间崩溃会丢一条重试消息，
+        # 由对账任务兜底；换来的是一定不会重复投递。
+        # 反过来（先投后删）在双副本下必然重复，而且重复会真的打下游。
+        if not await r.zrem(DELAYED, payload):
+            continue  # 已被别的副本抢走
         try:
             fields = json.loads(payload)
             await r.xadd(STREAM, fields)
-            await r.zrem(DELAYED, payload)
-            moved += 1
-        except Exception:  # noqa: BLE001 - 坏 payload 留在 ZSET，下一轮再试
-            log.exception("delayed requeue failed")
+        except Exception:  # noqa: BLE001 - 坏 payload 直接丢弃，避免卡住队列
+            log.exception("delayed payload invalid: %s", payload[:200])
+            continue
+        moved += 1
     return moved
 
 
