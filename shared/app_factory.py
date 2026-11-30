@@ -4,6 +4,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import hmac
+import logging
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
@@ -15,6 +16,8 @@ from .auth import decode_token
 from .config import Settings, get_settings
 from .errors import AppError
 from .tenant import current_tenant
+
+log = logging.getLogger(__name__)
 
 
 @asynccontextmanager
@@ -96,11 +99,13 @@ def create_app(mode: str | None = None) -> FastAPI:
             cms.append(_grpc_lifespan(serve))
         for cm in cms:
             await cm.__aenter__()
-        if mode in ("knowledge", "all"):
-            from services.knowledge.embeddings import warm
+        if mode in ("knowledge", "all") and settings.knowledge_warm:
+            try:
+                from services.knowledge.embeddings import warm
 
-            # 同步预热：就绪即热，避免首请求撞上 3s deadline
-            await asyncio.to_thread(warm)
+                await asyncio.to_thread(warm)
+            except Exception:  # noqa: BLE001 - 预热失败不阻塞启动
+                log.exception("embedding warm 失败，检索将在首次请求时懒加载")
         try:
             yield
         finally:

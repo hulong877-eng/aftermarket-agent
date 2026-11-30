@@ -30,6 +30,7 @@ class Settings(BaseSettings):
     embedding_model: str = "BAAI/bge-small-zh-v1.5"
     hf_home: str = "/hf-cache"
     knowledge_grpc_port: int = 50051
+    knowledge_warm: int = 1
 
     @field_validator("app_mode")
     @classmethod
