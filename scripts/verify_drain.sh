@@ -39,7 +39,7 @@ for attempt in 1 2 3; do
     -H "Idempotency-Key: drain-$(date +%s)-$attempt" \
     -d '{"text":"查下 A1001 的物流"}' \
     | python -c 'import json,sys; d=json.load(sys.stdin); print(d.get("job_id",""))')
-  [ -n "$JOB" ] || { echo "当前不是异步模式，先 CHAT_ASYNC=1 up -d chat worker" >&2; exit 2; }
+  [ -n "$JOB" ] || { echo "当前不是异步模式，先 CHAT_ASYNC=1 up -d app worker" >&2; exit 2; }
   echo "job=$JOB"
 
   sleep 0.3

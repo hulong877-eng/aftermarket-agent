@@ -40,7 +40,7 @@ docker compose version >/dev/null 2>&1 || die "缺少 docker compose 插件：ap
 # ---------- 3. 配置检查 ----------
 [ -f .env ] || die "缺少 .env：cp .env.example .env 并填入真实密钥"
 chmod 600 .env
-for key in JWT_SECRET INTERNAL_TOKEN POSTGRES_PASSWORD GRAFANA_PASSWORD PAYMENT_MOCK_SECRET DEEPSEEK_API_KEY; do
+for key in JWT_SECRET INTERNAL_TOKEN POSTGRES_PASSWORD PAYMENT_MOCK_SECRET DEEPSEEK_API_KEY; do
   val=$(grep -E "^${key}=" .env | head -1 | cut -d= -f2-)
   [ -n "$val" ] || die ".env 缺少 ${key}"
   case "$key" in
@@ -86,7 +86,7 @@ $COMPOSE ps
 # ---------- 5. 初始化数据 ----------
 if [ "${2:-}" = "--seed" ] || [ "${1:-}" = "--seed" ]; then
   info "写入演示数据"
-  $COMPOSE exec -T gateway python -m scripts.seed
+  $COMPOSE exec -T app python -m scripts.seed
   info "写入知识库（首次要加载模型，约 10-20 秒）"
   python3 - <<'PY'
 import json, urllib.request, pathlib

@@ -11,7 +11,7 @@ JOB=$(curl -s -X POST http://127.0.0.1:8080/v1/chat/messages \
   -H "Idempotency-Key: shutdown-$(date +%s)" \
   -d '{"text":"七天无理由怎么算？"}' \
   | python -c 'import json,sys; d=json.load(sys.stdin); print(d.get("job_id",""))')
-[ -n "$JOB" ] || { echo "当前不是异步模式，先 CHAT_ASYNC=1 up -d chat worker" >&2; exit 2; }
+[ -n "$JOB" ] || { echo "当前不是异步模式，先 CHAT_ASYNC=1 up -d app worker" >&2; exit 2; }
 echo "job=$JOB"
 
 "${COMPOSE[@]}" stop worker

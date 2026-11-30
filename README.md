@@ -19,50 +19,28 @@
 ## 架构
 
 ```
-
-浏览器 ──HTTP/SSE──▶ Nginx ──▶ gateway（JWT/租户/配额/审计）
-
-                                   │
-
-              ┌────────────────────┼────────────────────┐
-
-              ▼                    ▼                    ▼
-
-           chat（会话/SSE）      ticket（状态机/审批）   order（订单/退款 mock）
-
-              │ HTTP+SSE           │ outbox              │
-
-              ▼                    ▼                    ▼
-
-           agent（意图/工具/校验）─▶ worker（退款/通知）  Postgres / Redis / Chroma
-
-              │ gRPC
-
-              ▼
-
-          knowledge（BGE + 向量检索）
-
+浏览器 ──HTTP/SSE──▶ Nginx :8080 ──▶ app（单进程 FastAPI）
+                                      ├─ auth / chat / agent
+                                      ├─ ticket / order / knowledge
+                                      └─ outbox publisher
+                                           │
+                                           ▼
+                                        worker（退款/通知/重试）
+                                           │
+                         Postgres / Redis / Chroma
 ```
 
-| 服务 | 职责 | 数据所有权 |
-
+| 模块 | 职责 | 数据所有权 |
 |---|---|---|
-
-| gateway | 认证、租户、限流配额、认证审计 | tenants/users/tenant_settings/idempotency |
-
-| chat | 会话、消息、SSE 续传、转人工 | conversations/messages |
-
-> SSE 用于消息回放与断线续传，不是模型 token 级实时流；主链路先返回完整回答，再由 SSE 按消息回放。
-
+| auth | 认证、租户、限流配额、认证审计 | tenants/users/tenant_settings/idempotency |
+| chat | 会话、消息、SSE 续传、转人工 | conversations/messages/chat_jobs |
 | agent | 意图、状态机、工具编排、引用校验 | conversation_states |
-
 | ticket | 工单状态机、审批、对账、outbox | tickets/events/approvals/audit/outbox |
-
 | order | 订单、物流、退款 mock | orders/shipments/refunds |
-
-| knowledge | 文档入库、切分、向量检索（gRPC） | documents/chunks + Chroma |
-
+| knowledge | 文档入库、切分、进程内向量检索 | documents/chunks + Chroma |
 | worker | 退款执行、通知、失败重试 | notifications/consumed_events |
+
+> 模块在同一个 app 进程内，通过 service 函数调用；外部只有 Nginx → app 一个入口。SSE 用于消息回放与断线续传，不是模型 token 级实时流。
 
 ## 关键设计
 
@@ -76,7 +54,7 @@
 
 - **多租户**：所有业务表带 `tenant_id`，跨租户返回 404；知识库按租户过滤。
 
-- **可观测**：Prometheus 6 服务、Grafana 6 面板 + 6 条告警、OTel→Jaeger 跨服务 trace。
+- **可观测**：app/worker 暴露 Prometheus 指标；mono 默认不启动 Prometheus/Grafana/Jaeger。
 
 ## 快速开始
 
@@ -84,7 +62,7 @@
 
 cp .env.example .env      # 填 JWT / INTERNAL / POSTGRES / GRAFANA / PAYMENT_MOCK / DEEPSEEK 六项
 
-make up                   # 构建并启动 14 个常驻容器（migrate 是一次性 job，仅 HTTP）
+make up                   # 构建并启动单进程拓扑（6 个常驻容器，migrate 一次性）
 
 make seed                 # 演示租户/用户/订单
 
@@ -162,7 +140,7 @@ python bench/bench_chat.py --n 45 --concurrency 6 --tenants 3   # QPS/P50/P95/P9
 
 ## 租户隔离（RLS）
 
-`tickets / approvals / refunds / orders / shipments` 启用 Postgres 行级安全，**ticket 与 order 服务直接用 `app_rw` 登录连接**，
+`tickets / approvals / refunds / orders / shipments` 启用 Postgres 行级安全，**请求路径统一用 `app_rw` 登录连接**，
 不存在“没有租户上下文就退回 owner”的开关：
 
 - 策略：`tenant_id = current_setting('app.tenant_id')`，未注入时返回 0 行
@@ -174,11 +152,11 @@ python bench/bench_chat.py --n 45 --concurrency 6 --tenants 3   # QPS/P50/P95/P9
 
 ## 范围与边界
 
-**做**：单机 Docker Compose、6 服务 + worker、多租户、幂等与审批、gRPC 检索、SSE、支付回调验签/去重/乱序、可观测、故障降级。
+**做**：单机 Docker Compose、模块化单体 + worker、多租户、幂等与审批、进程内检索、SSE、支付回调验签/去重/乱序、可观测、故障降级。
 
 **不做（明确）**：K8s、物理分库、多供应商模型路由、附件上传、token 级流式、OIDC/SSO。
 
-RLS 覆盖资金五表（tickets/approvals/refunds/orders/shipments）；多副本负载均衡、CI 之外的压测仍未做，见 [docs/verification/M9_TRACE_ALERTS.md](docs/verification/M9_TRACE_ALERTS.md)。
+RLS 覆盖资金五表（tickets/approvals/refunds/orders/shipments）；单进程部署，不宣称多副本负载均衡，见 [docs/verification/M9_TRACE_ALERTS.md](docs/verification/M9_TRACE_ALERTS.md)。
 
 ## 文档
 
