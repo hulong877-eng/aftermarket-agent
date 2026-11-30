@@ -136,6 +136,9 @@ services:
       DATABASE_URL: postgresql+asyncpg://app:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}@postgres:5432/aftermarket
       REDIS_URL: redis://redis:6379/0
       CHAT_ASYNC: ${CHAT_ASYNC:-0}
+      LLM_MOCK: ${LLM_MOCK:-0}
+      MODEL_CHAT: ${MODEL_CHAT:-deepseek-chat}
+      TOOL_TIMEOUT_SCALE: ${TOOL_TIMEOUT_SCALE:-1.0}
       OTEL_SDK_DISABLED: "true"
       INTERNAL_TOKEN: ${INTERNAL_TOKEN:?INTERNAL_TOKEN is required}
       PAYMENT_MOCK_SECRET: ${PAYMENT_MOCK_SECRET:?PAYMENT_MOCK_SECRET is required}
