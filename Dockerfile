@@ -52,4 +52,4 @@ RUN mkdir -p services && \
 
 ENV APP_MODE=all
 EXPOSE 8000
-CMD ["python", "-m", "uvicorn", "run:app", "--host", "0.0.0.0", "--port", "8000"]
+CMD ["python", "-m", "uvicorn", "run:app", "--host", "0.0.0.0", "--port", "8000", "--timeout-graceful-shutdown", "25"]

@@ -181,6 +181,17 @@ async def reclaim(r, http: httpx.AsyncClient) -> None:
         start = next_id
 
 
+async def drain(tasks: list[asyncio.Task], timeout: float = 25.0) -> int:
+    """等待后台任务自然结束；超时才取消，返回剩余数量。"""
+    if not tasks:
+        return 0
+    done, pending = await asyncio.wait(tasks, timeout=timeout)
+    for task in pending:
+        task.cancel()
+    await asyncio.gather(*done, *pending, return_exceptions=True)
+    return len(pending)
+
+
 async def main() -> None:
     s = get_settings()
     r = aioredis.from_url(s.redis_url, decode_responses=True)
@@ -238,9 +249,9 @@ async def main() -> None:
             for _stream, messages in resp:
                 for msg_id, fields in messages:
                     await process(r, http, msg_id, fields)
-    for task in tasks:
-        task.cancel()
-    await asyncio.gather(*tasks, return_exceptions=True)
+    log.info("draining: %d tasks", len(tasks))
+    remaining = await drain(tasks)
+    log.info("drained, remaining=%d", remaining)
     await r.aclose()
 
 

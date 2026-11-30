@@ -136,6 +136,7 @@ services:
     healthcheck: *id003
     mem_limit: 512m
     cpus: 0.5
+    stop_grace_period: 30s
   agent:
     build:
       context: .
@@ -168,6 +169,7 @@ services:
     healthcheck: *id003
     mem_limit: 512m
     cpus: 1.0
+    stop_grace_period: 30s
   ticket:
     build:
       context: .
@@ -277,6 +279,7 @@ services:
     cpus: 0.5
     expose:
     - '9101'
+    stop_grace_period: 30s
   prometheus:
     image: prom/prometheus:v2.54.1
     volumes:
