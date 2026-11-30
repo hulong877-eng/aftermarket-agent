@@ -1,0 +1,5 @@
+# 多副本 override：副本数只由 scripts/scale_up.sh / scale_down.sh 的 --scale 定义。
+services:
+  postgres:
+    command: ["postgres", "-c", "max_connections=200"]
+    mem_limit: 1g

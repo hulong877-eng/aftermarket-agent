@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hmac
 import logging
+import os
 
 from fastapi import APIRouter, Header, HTTPException
 from pydantic import BaseModel
@@ -32,6 +33,13 @@ async def get_state(
     if not hmac.compare_digest(x_internal_token, get_settings().internal_token):
         raise HTTPException(status_code=401, detail="invalid internal token")
     return await load_state(conversation_id, x_tenant_id)
+
+
+@router.get("/v1/agent/whoami")
+async def whoami(x_internal_token: str = Header(alias="X-Internal-Token")):
+    if not hmac.compare_digest(x_internal_token, get_settings().internal_token):
+        raise AppError(Code.UNAUTHORIZED, "内部令牌无效")
+    return {"instance": os.environ.get("HOSTNAME", "unknown")}
 
 
 @router.post("/v1/agent/run")
