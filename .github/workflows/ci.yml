@@ -116,6 +116,8 @@ jobs:
               python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz')" \
               >/dev/null 2>&1 && break || sleep 2
           done
+          docker compose --project-directory . -f deploy/compose.yml restart nginx
+          sleep 2
           python scripts/ci_async_smoke.py
       - name: Async worker diagnostics
         if: failure()
@@ -134,6 +136,8 @@ jobs:
               python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz')" \
               >/dev/null 2>&1 && break || sleep 2
           done
+          docker compose --project-directory . -f deploy/compose.yml restart nginx
+          sleep 2
           python scripts/ci_tool_timeout.py
       - name: Tool parallel smoke
         run: python scripts/ci_tool_parallel.py
