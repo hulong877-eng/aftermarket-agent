@@ -106,12 +106,12 @@ services:
       - CMD
       - python
       - -c
-      - import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz',
+      - import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/readyz',
         timeout=2)
       interval: 10s
       timeout: 3s
       retries: 6
-      start_period: 15s
+      start_period: 30s
     mem_limit: 384m
     cpus: 0.5
   chat:

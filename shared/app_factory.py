@@ -8,6 +8,7 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
+from sqlalchemy import text
 
 from . import obs
 from .auth import decode_token
@@ -48,6 +49,31 @@ def _routers(mode: str) -> list[tuple[str, object]]:
         (name, importlib.import_module(f"services.{name}.app").router)
         for name in MODE_SERVICES[mode]
     ]
+
+
+async def _check_db() -> bool:
+    from .db import session_factory
+
+    async with session_factory()() as db:
+        await db.execute(text("SELECT 1"))
+    return True
+
+
+async def _check_redis() -> bool:
+    from .limits import client
+
+    return bool(await client().ping())
+
+
+async def _ready_checks() -> dict[str, str]:
+    checks = {"db": "ok", "redis": "ok"}
+    for name, fn in (("db", _check_db), ("redis", _check_redis)):
+        try:
+            if not await asyncio.wait_for(fn(), timeout=1.0):
+                checks[name] = "fail"
+        except Exception:  # noqa: BLE001 - readiness 不把异常抛给探针
+            checks[name] = "fail"
+    return checks
 
 
 def create_app(mode: str | None = None) -> FastAPI:
@@ -119,6 +145,15 @@ def create_app(mode: str | None = None) -> FastAPI:
     @app.get("/healthz")
     async def healthz():
         return {"status": "ok", "service": mode}
+
+    @app.get("/readyz")
+    async def readyz():
+        checks = await _ready_checks()
+        ok = all(v == "ok" for v in checks.values())
+        return JSONResponse(
+            status_code=200 if ok else 503,
+            content={"status": "ready" if ok else "not_ready", "checks": checks},
+        )
 
     for _name, router in _routers(mode):
         app.include_router(router)
