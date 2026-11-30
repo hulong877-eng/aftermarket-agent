@@ -53,9 +53,9 @@ services:
       - .env
     environment:
       APP_MODE: all
-      CHAT_ASYNC: 
-      LOGIN_RATE_PER_MINUTE: 
-      GUEST_PER_HOUR: 
+      CHAT_ASYNC: ${CHAT_ASYNC:-0}
+      LOGIN_RATE_PER_MINUTE: ${LOGIN_RATE_PER_MINUTE:-100}
+      GUEST_PER_HOUR: ${GUEST_PER_HOUR:-200}
       DATABASE_URL: postgresql+asyncpg://app:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}@postgres:5432/aftermarket
       REDIS_URL: redis://redis:6379/0
       INTERNAL_TOKEN: ${INTERNAL_TOKEN:?INTERNAL_TOKEN is required}
@@ -80,9 +80,9 @@ services:
       - .env
     environment:
       APP_MODE: all
-      CHAT_ASYNC: 
-      LOGIN_RATE_PER_MINUTE: 
-      GUEST_PER_HOUR: 
+      CHAT_ASYNC: ${CHAT_ASYNC:-0}
+      LOGIN_RATE_PER_MINUTE: ${LOGIN_RATE_PER_MINUTE:-100}
+      GUEST_PER_HOUR: ${GUEST_PER_HOUR:-200}
       DATABASE_URL: postgresql+asyncpg://app:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}@postgres:5432/aftermarket
       DATABASE_RW_URL: postgresql+asyncpg://app_rw:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}@postgres:5432/aftermarket
       REQUIRE_RW_URL: "1"
