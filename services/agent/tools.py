@@ -173,4 +173,4 @@ def to_fact_card(name: str, result: dict) -> str:
     """工具结果压缩成一行事实卡，避免把原始 JSON 塞进上下文。"""
     if "error" in result:
         return f"[{name}] 失败：{result['error']}"
-    return f"[{name}] {json.dumps(result, ensure_ascii=False)[:300]}"
+    return f"[{name}] {json.dumps(result, ensure_ascii=False, default=str)[:300]}"

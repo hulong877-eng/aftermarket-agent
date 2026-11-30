@@ -64,7 +64,10 @@ async def get_order(tenant_id: str, order_no: str) -> dict:
         ).mappings().first()
     if row is None:
         raise AppError(Code.NOT_FOUND, "订单不存在")
-    return dict(row)
+    data = dict(row)
+    if data.get("created_at"):
+        data["created_at"] = data["created_at"].isoformat()
+    return data
 
 
 async def get_shipment(tenant_id: str, order_no: str) -> dict:
@@ -79,7 +82,10 @@ async def get_shipment(tenant_id: str, order_no: str) -> dict:
         ).mappings().first()
     if row is None:
         raise AppError(Code.NOT_FOUND, "物流信息不存在")
-    return dict(row)
+    data = dict(row)
+    if data.get("updated_at"):
+        data["updated_at"] = data["updated_at"].isoformat()
+    return data
 
 
 async def create_refund(tenant_id: str, ticket_id: str, amount: float,
