@@ -22,8 +22,17 @@ STREAM = "stream:events"
 GROUP = "worker"
 CONSUMER = os.environ.get("HOSTNAME", "w1")
 DEAD = "stream:dead"
+DELAYED = "delayed:events"
 REFUNDS = Counter("refund_results_total", "refund results", ["status"])
 PENDING = Gauge("stream_pending_messages", "pending messages in stream:events")
+
+
+def backoff_seconds(attempt: int) -> float:
+    return float(min(2 ** attempt, 8))
+
+
+def retry_at(now: float, attempt: int) -> float:
+    return now + backoff_seconds(attempt)
 
 
 class NonRetryable(Exception):
@@ -157,8 +166,25 @@ async def process(r: aioredis.Redis, http: httpx.AsyncClient, msg_id: str, field
             await r.xack(STREAM, GROUP, msg_id)
             log.error("event %s -> dead letter", ev["event_id"])
         else:
-            await r.xadd(STREAM, fields)
+            score = retry_at(time.time(), attempts)
+            await r.zadd(DELAYED, {json.dumps(fields, ensure_ascii=False): score})
             await r.xack(STREAM, GROUP, msg_id)
+
+
+async def requeue_due(r) -> int:
+    """把 ZSET 里到期的重试消息搬回 stream；不阻塞主循环。"""
+    now = time.time()
+    payloads = await r.zrangebyscore(DELAYED, "-inf", now, start=0, num=10)
+    moved = 0
+    for payload in payloads:
+        try:
+            fields = json.loads(payload)
+            await r.xadd(STREAM, fields)
+            await r.zrem(DELAYED, payload)
+            moved += 1
+        except Exception:  # noqa: BLE001 - 坏 payload 留在 ZSET，下一轮再试
+            log.exception("delayed requeue failed")
+    return moved
 
 
 async def reclaim(r, http: httpx.AsyncClient) -> None:
@@ -231,6 +257,10 @@ async def main() -> None:
                 except Exception:  # noqa: BLE001 - 指标失败不影响消费
                     pass
                 last_pending = now
+            try:
+                await requeue_due(r)
+            except Exception:  # noqa: BLE001
+                log.exception("delayed requeue loop failed")
             try:
                 resp = await r.xreadgroup(GROUP, CONSUMER, {STREAM: ">"}, count=10, block=1000)
             except Exception as e:
