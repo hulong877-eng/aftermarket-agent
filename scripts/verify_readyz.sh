@@ -13,12 +13,14 @@ trap unpause EXIT
 code=$(curl -s -o /tmp/ready-before.json -w '%{http_code}' http://127.0.0.1:8080/readyz)
 echo "before: $code $(cat /tmp/ready-before.json)"
 [ "$code" = "200" ]
+grep -q '"status":"ready"' /tmp/ready-before.json
 
 "${COMPOSE[@]}" pause postgres
 sleep 2
 code=$(curl -s -o /tmp/ready-down.json -w '%{http_code}' http://127.0.0.1:8080/readyz)
 echo "paused: $code $(cat /tmp/ready-down.json)"
 [ "$code" = "503" ]
+grep -q '"status":"not_ready"' /tmp/ready-down.json
 
 unpause
 for _ in $(seq 1 30); do
@@ -28,4 +30,5 @@ for _ in $(seq 1 30); do
 done
 echo "recovered: $code $(cat /tmp/ready-after.json)"
 [ "$code" = "200" ]
+grep -q '"status":"ready"' /tmp/ready-after.json
 echo "READYZ PASS"
