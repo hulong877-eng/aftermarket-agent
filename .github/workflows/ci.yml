@@ -80,7 +80,7 @@ jobs:
           python-version: '3.11'
       - name: Integration
         run: |
-          pip install -r requirements-core.txt httpx pytest
+          pip install -r requirements-core.txt httpx pytest pytest-asyncio
           E2E_BASE=http://127.0.0.1:8080 E2E_ADMIN=http://127.0.0.1:18001 \
             pytest -q tests/integration
       - name: Worker logs on failure
