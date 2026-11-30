@@ -185,9 +185,14 @@ async def requeue_due(r) -> int:
             continue  # 已被别的副本抢走
         try:
             fields = json.loads(payload)
+        except json.JSONDecodeError:
+            log.error("delayed payload 非法 JSON，已丢弃: %s", payload[:200])
+            continue
+        try:
             await r.xadd(STREAM, fields)
-        except Exception:  # noqa: BLE001 - 坏 payload 直接丢弃，避免卡住队列
-            log.exception("delayed payload invalid: %s", payload[:200])
+        except Exception:  # noqa: BLE001
+            # ZREM 已经成功，这条重试消息已丢失；只能靠对账任务兜底，不能留在 ZSET 重试
+            log.exception("delayed payload 重新入队失败（消息已从 ZSET 移除，靠对账兜底）")
             continue
         moved += 1
     return moved

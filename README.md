@@ -4,7 +4,7 @@
 
 > 过程证据在 [docs/verification/README.md](docs/verification/README.md)：M2–M9 的实测记录、失败与修复，不是一次性生成的结论。
 >
-> **Frozen at v1.0.0**：后续只修 bug，不再加功能。
+> **Frozen at v1.0.0**：功能已冻结，后续只修 bug，不再加功能。
 
 三个可验证数字：
 
@@ -140,7 +140,7 @@ make smoke                # 端到端冒烟
 
 ```bash
 
-make test          # 33 passed；5 个集成测试默认跳过，CI 中带 env 执行
+make test          # 66 passed；5 个集成测试默认跳过，CI 中带 env 执行
 
 python scripts/smoke.py            # 端到端；DEMO_MODE=0 时跳过故障注入与退款
 

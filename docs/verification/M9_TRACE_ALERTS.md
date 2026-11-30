@@ -62,7 +62,7 @@
 ## 五、测试与回归
 
 ```
-33 passed, 5 skipped（集成测试需环境变量）
+66 passed, 5 skipped（集成测试需环境变量）
 SMOKE PASS
 FEATURE CHECK PASS（refresh/限流/对账/AUTO_FIXED）
 CHAT FLOW PASS

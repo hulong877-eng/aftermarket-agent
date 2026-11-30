@@ -67,7 +67,7 @@ make test      # 骨架测试全绿
 | 容器 | 10 个全部 healthy（6 应用 + nginx + pg/redis/chroma） |
 | 启动时间 | 首次 `up` 约 20s（镜像已构建） |
 | 迁移 | `upgrade head` / `downgrade base` / 再 upgrade 均成功 |
-| 单元测试 | 10 passed |
+| 单元测试 | 10 passed（M1 历史基线，非当前总数） |
 | 冒烟 | 10 项全 PASS（注册/登录/me/跨租户 404/查单/物流/chaos 503→200/路由） |
 | 内存占用 | 应用服务各约 54–59MiB，pg 28MiB，nginx 8MiB，总计约 **330MiB** |
 | 预算对照 | 设计预算 3.2GB，实际 0.33GB（模型与 embedding 尚未加载） |
