@@ -92,6 +92,7 @@ services:
       HF_ENDPOINT: https://hf-mirror.com
       HF_HUB_DISABLE_XET: "1"
       KNOWLEDGE_WARM: ${KNOWLEDGE_WARM:-1}
+      # 无 trace 后端，指标保留
       OTEL_SDK_DISABLED: "true"
       DEMO_MODE: ${DEMO_MODE:-0}
       LLM_MOCK: ${LLM_MOCK:-0}
@@ -139,6 +140,7 @@ services:
       LLM_MOCK: ${LLM_MOCK:-0}
       MODEL_CHAT: ${MODEL_CHAT:-deepseek-chat}
       TOOL_TIMEOUT_SCALE: ${TOOL_TIMEOUT_SCALE:-1.0}
+      # 无 trace 后端，指标保留
       OTEL_SDK_DISABLED: "true"
       INTERNAL_TOKEN: ${INTERNAL_TOKEN:?INTERNAL_TOKEN is required}
       PAYMENT_MOCK_SECRET: ${PAYMENT_MOCK_SECRET:?PAYMENT_MOCK_SECRET is required}
@@ -156,6 +158,33 @@ services:
       interval: 10s
       timeout: 3s
       retries: 6
+
+  prometheus:
+    image: prom/prometheus:v2.54.1
+    volumes:
+      - ./deploy/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    ports:
+      - 127.0.0.1:9090:9090
+    depends_on:
+      - app
+    mem_limit: 512m
+    cpus: 0.5
+
+  grafana:
+    image: grafana/grafana:11.2.0
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_PASSWORD:?GRAFANA_PASSWORD is required}
+      GF_USERS_ALLOW_SIGN_UP: 'false'
+    volumes:
+      - ./deploy/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./deploy/grafana/dashboards:/var/lib/grafana/dashboards:ro
+    ports:
+      - 127.0.0.1:3000:3000
+    depends_on:
+      - prometheus
+    mem_limit: 256m
+    cpus: 0.3
 
   nginx:
     image: nginx:1.27

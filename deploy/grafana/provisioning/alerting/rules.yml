@@ -16,7 +16,7 @@ groups:
           service: aftermarket
         annotations:
           summary: 5xx 比例超过 5%
-          description: 最近 5 分钟 5xx 请求占比 {{ $values.A }}，检查 chat/agent/ticket 日志。
+          description: 最近 5 分钟 5xx 请求占比 {{ $values.A }}，检查 app 日志。
         data:
           - refId: A
             datasourceUid: prometheus
@@ -152,7 +152,7 @@ groups:
           service: aftermarket
         annotations:
           summary: 退款失败率超过 5%
-          description: 最近 5 分钟失败率 {{ $values.A }}，检查 order 与支付渠道。
+          description: 最近 5 分钟失败率 {{ $values.A }}，检查 app 与支付渠道。
         data:
           - refId: A
             datasourceUid: prometheus
