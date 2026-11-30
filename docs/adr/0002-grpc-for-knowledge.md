@@ -1,9 +1,11 @@
 # ADR-0002：agent → knowledge 链路使用 gRPC
 
-- 状态：**已采纳（范围限定）**
+- 状态：**已废弃（被 ADR-0006 取代）**
 - 日期：2026-11-28
 - 决策人：项目负责人
 - 关联：P1 电商售后 Agent 平台、`proto/knowledge.proto`
+
+> `proto/` 已删除，knowledge 改为进程内调用；本文只保留设计演进记录。
 
 ## 背景
 
