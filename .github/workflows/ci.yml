@@ -102,6 +102,7 @@ jobs:
             [ "$code" = "200" ] && break || sleep 2
           done
           docker compose --project-directory . -f deploy/compose.yml restart nginx
+          docker compose --project-directory . -f deploy/compose.yml exec -T redis redis-cli FLUSHDB
           sleep 2
           python scripts/ci_async_smoke.py
       - name: Async worker diagnostics
