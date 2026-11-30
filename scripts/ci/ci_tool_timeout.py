@@ -62,6 +62,24 @@ def main() -> int:
         assert after_ok > before_ok, (before_ok, after_ok)
         print(f"tool_timeout PASS get_shipment=timeout search_policy=ok http=201 policy_ms={policy_ms:.0f}")
         print("tool_isolation PASS slow_tool_did_not_block_policy")
+
+        # 同一轮并行：物流超时 + 政策正常
+        chaos = c.post(f"{ADMIN}/admin/chaos", json={"mode": "timeout", "duration": 60}, headers=ah)
+        assert chaos.status_code == 200, chaos.text
+        try:
+            t0 = time.perf_counter()
+            r = c.post(f"{BASE}/v1/chat/messages", headers=dh,
+                       json={"text": "帮我查下 A1001 的物流，另外七天无理由怎么算？"})
+            elapsed_ms = (time.perf_counter() - t0) * 1000
+            assert r.status_code == 201, r.text
+            answer = r.json().get("answer", "")
+            assert any(w in answer for w in ("失败", "暂时", "转人工", "超时")), answer
+            assert ".md" in answer, answer
+            assert elapsed_ms < 2500, elapsed_ms
+        finally:
+            c.post(f"{ADMIN}/admin/chaos", json={"mode": "off", "duration": 0}, headers=ah)
+        print(f"parallel_turn_ms={elapsed_ms:.0f} policy_ok=true shipment_timeout=true")
+        print("tool_parallel PASS")
         return 0
 
 

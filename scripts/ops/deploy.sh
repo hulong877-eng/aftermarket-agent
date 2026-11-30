@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # 首次部署 / 增量部署脚本（Ubuntu 22.04/24.04）
-# 用法：sudo bash scripts/deploy.sh [--no-build] [--seed]
+# 用法：sudo bash scripts/ops/deploy.sh [--no-build] [--seed]
 set -euo pipefail
 
 APP_DIR="${APP_DIR:-/opt/aftermarket-agent}"
@@ -86,7 +86,7 @@ $COMPOSE ps
 # ---------- 5. 初始化数据 ----------
 if [ "${2:-}" = "--seed" ] || [ "${1:-}" = "--seed" ]; then
   info "写入演示数据"
-  $COMPOSE exec -T app python -m scripts.seed
+  $COMPOSE exec -T app python -m scripts.setup.seed
   info "写入知识库（首次要加载模型，约 10-20 秒）"
   python3 - <<'PY'
 import json, urllib.request, pathlib

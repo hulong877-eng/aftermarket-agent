@@ -2,7 +2,7 @@
 # 前置：栈已启动，/readyz 当前 200；有 docker compose 权限。
 # 预期：pause 后 503，unpause 后恢复 200。
 set -euo pipefail
-cd "$(dirname "$0")/.."
+cd "$(dirname "$0")/../.."
 COMPOSE=(docker compose --project-directory . -f deploy/compose.yml)
 
 unpause() {

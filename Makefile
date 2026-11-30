@@ -1,11 +1,11 @@
 COMPOSE := docker compose --project-directory . -f deploy/compose.yml
-PY := python
+PY ?= python3
 TICKETS := tick
 ET := ets
 ORD := ord
 ER := ers
 
-.PHONY: help up down build ps logs migrate seed seed-kb check-m3 load-sse chaos reset-demo smoke p0-check rls-check cleanup-guests test lint fmt audit clean
+.PHONY: help up down build ps logs migrate seed seed-kb load-sse chaos reset-demo smoke p0-check rls-check cleanup-guests test lint fmt audit clean
 
 help:
 	@echo "up      构建并启动单进程拓扑"
@@ -37,36 +37,33 @@ migrate:
 	$(COMPOSE) run --rm migrate
 
 seed:
-	$(COMPOSE) exec -T app $(PY) -m scripts.seed
+	$(COMPOSE) exec -T app $(PY) -m scripts.setup.seed
 
 seed-kb:
-	$(PY) scripts/seed_kb.py
-
-check-m3:
-	$(PY) scripts/m3_check.py
+	$(PY) scripts/setup/seed_kb.py
 
 load-sse:
-	$(COMPOSE) exec -T -e BASE=http://nginx -e N=100 app $(PY) -m scripts.load_sse
+	$(COMPOSE) exec -T -e BASE=http://nginx -e N=100 app $(PY) -m scripts.bench.load_sse
 
 chaos:
-	$(PY) scripts/chaos_drill.py
+	$(PY) scripts/demo/chaos_drill.py
 
 reset-demo:
 	$(COMPOSE) exec -T postgres psql -U app -d aftermarket -c "TRUNCATE $(TICKETS)$(ET), $(TICKETS)$(ET)_events, approvals, refunds, outbox, consumed_events, notifications RESTART IDENTITY CASCADE; UPDATE $(ORD)$(ER) SET refunded_total = 0;"
 	$(COMPOSE) exec -T redis redis-cli DEL stream:events stream:dead >/dev/null || true
-	$(COMPOSE) exec -T app $(PY) -m scripts.seed
+	$(COMPOSE) exec -T app $(PY) -m scripts.setup.seed
 
 smoke:
-	$(PY) scripts/smoke.py
+	$(PY) scripts/demo/smoke.py
 
 p0-check:
-	$(COMPOSE) exec -T app python -m scripts.p0_check
+	$(COMPOSE) exec -T app python -m scripts.checks.p0_check
 
 rls-check:
-	$(COMPOSE) exec -T app python -m scripts.rls_check
+	$(COMPOSE) exec -T app python -m scripts.checks.rls_check
 
 cleanup-guests:
-	$(COMPOSE) exec -T app python -m scripts.cleanup_guests --apply
+	$(COMPOSE) exec -T app python -m scripts.ops.cleanup_guests --apply
 
 test:
 	$(PY) -m pytest -q

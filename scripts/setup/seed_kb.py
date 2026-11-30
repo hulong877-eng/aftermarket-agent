@@ -8,7 +8,7 @@ from pathlib import Path
 import httpx
 
 BASE = os.environ.get("BASE", "http://127.0.0.1:8080")
-KB = Path(__file__).resolve().parent.parent / "data" / "kb"
+KB = Path(__file__).resolve().parent.parent.parent / "data" / "kb"
 
 
 def main() -> int:

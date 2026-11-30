@@ -27,9 +27,9 @@ jobs:
           node --check web/common.js
           node --check web/chat.js
           node --check web/admin.js
-          python scripts/check_frontend.py
+          python scripts/checks/check_frontend.py
       - name: Observability config
-        run: python scripts/check_observability.py
+        run: python scripts/checks/check_observability.py
 
   compose:
     runs-on: ubuntu-latest
@@ -70,11 +70,11 @@ jobs:
           docker run --rm --env-file .env aftermarket-mono:dev \
             python -c "import worker.main; print('worker import ok')"
       - name: Seed
-        run: docker compose --project-directory . -f deploy/compose.yml exec -T app python -m scripts.seed
+        run: docker compose --project-directory . -f deploy/compose.yml exec -T app python -m scripts.setup.seed
       - name: P0 checks
-        run: docker compose --project-directory . -f deploy/compose.yml exec -T app python -m scripts.p0_check
+        run: docker compose --project-directory . -f deploy/compose.yml exec -T app python -m scripts.checks.p0_check
       - name: RLS checks
-        run: docker compose --project-directory . -f deploy/compose.yml exec -T app python -m scripts.rls_check
+        run: docker compose --project-directory . -f deploy/compose.yml exec -T app python -m scripts.checks.rls_check
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
@@ -91,7 +91,7 @@ jobs:
       - name: Smoke
         run: |
           docker compose --project-directory . -f deploy/compose.yml exec -T \
-            -e BASE=http://nginx -e ADMIN_BASE=http://app:8000 app python -m scripts.smoke
+            -e BASE=http://nginx -e ADMIN_BASE=http://app:8000 app python -m scripts.demo.smoke
       - name: Async chat smoke
         env:
           CHAT_ASYNC: "1"
@@ -104,7 +104,7 @@ jobs:
           docker compose --project-directory . -f deploy/compose.yml restart nginx
           docker compose --project-directory . -f deploy/compose.yml exec -T redis redis-cli FLUSHDB
           sleep 2
-          if ! python scripts/ci_async_smoke.py > /tmp/async.log 2>&1; then
+          if ! python scripts/ci/ci_async_smoke.py > /tmp/async.log 2>&1; then
             tail -30 /tmp/async.log
             app_mode=$(docker compose --project-directory . -f deploy/compose.yml exec -T app printenv CHAT_ASYNC || true)
             worker_mode=$(docker compose --project-directory . -f deploy/compose.yml exec -T worker printenv CHAT_ASYNC || true)
@@ -130,8 +130,6 @@ jobs:
           done
           docker compose --project-directory . -f deploy/compose.yml restart nginx
           sleep 2
-          python scripts/ci_tool_timeout.py
-      - name: Tool parallel smoke
-        run: python scripts/ci_tool_parallel.py
+          python scripts/ci/ci_tool_timeout.py
       - name: Circuit chaos smoke
-        run: python scripts/ci_circuit.py
+        run: python scripts/ci/ci_circuit.py

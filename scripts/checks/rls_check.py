@@ -4,7 +4,7 @@
 
 用法：
     docker compose --project-directory . -f deploy/compose.yml \
-      exec -T app python -m scripts.rls_check
+      exec -T app python -m scripts.checks.rls_check
 需要先执行 alembic upgrade head（0007 + 0010 + 0015）。
 """
 from __future__ import annotations

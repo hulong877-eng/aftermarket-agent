@@ -2,7 +2,7 @@
 # 前置：worker/order/ticket/gateway 正常，DEMO_MODE=1，admin/demo/boss 账号可用。
 # 预期：worker 日志里 attempt 1/2/3，间隔约 2s、4s，attempt 3 后 dead letter，没有 attempt 4。
 set -euo pipefail
-cd "$(dirname "$0")/.."
+cd "$(dirname "$0")/../.."
 COMPOSE=(docker compose --project-directory . -f deploy/compose.yml)
 
 login() {

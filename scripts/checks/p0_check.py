@@ -2,7 +2,7 @@
 
 用法：
     docker compose --project-directory . -f deploy/compose.yml \
-      exec -T app python -m scripts.p0_check
+      exec -T app python -m scripts.checks.p0_check
 """
 from __future__ import annotations
 

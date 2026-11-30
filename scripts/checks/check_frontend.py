@@ -1,6 +1,6 @@
 """前端静态检查：关键约束 + 语法之外的回归（不启动浏览器）。
 
-用法：python scripts/check_frontend.py
+用法：python scripts/checks/check_frontend.py
 """
 from __future__ import annotations
 
@@ -8,7 +8,7 @@ import re
 import sys
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent
+ROOT = Path(__file__).resolve().parent.parent.parent
 WEB = ROOT / "web"
 ok = True
 

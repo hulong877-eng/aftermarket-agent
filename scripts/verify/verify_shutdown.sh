@@ -2,7 +2,7 @@
 # 两段验收：1) stop worker 任务不丢；2) SIGTERM 后日志出现 draining/drained。
 # 前置：CHAT_ASYNC=1，worker 正常，admin/demo 账号可用。
 set -euo pipefail
-cd "$(dirname "$0")/.."
+cd "$(dirname "$0")/../.."
 COMPOSE=(docker compose --project-directory . -f deploy/compose.yml)
 
 login() {

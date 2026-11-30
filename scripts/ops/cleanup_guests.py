@@ -1,8 +1,8 @@
 """清理 24 小时前的游客租户，避免演示库无限膨胀。
 
 用法：
-    python -m scripts.cleanup_guests            # 只统计
-    python -m scripts.cleanup_guests --apply    # 实际删除
+    python -m scripts.ops.cleanup_guests            # 只统计
+    python -m scripts.ops.cleanup_guests --apply    # 实际删除
 Chroma 向量按 tenant 过滤，租户删除后不可见，但不会立即回收；需要时可重建集合。
 """
 from __future__ import annotations

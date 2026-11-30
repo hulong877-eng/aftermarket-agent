@@ -1,6 +1,6 @@
 """并发幂等压测：1000 次同键请求，应只产生 1 张工单 / 1 笔退款。
 
-用法：python scripts/load_idempotency.py [订单号]
+用法：python scripts/bench/load_idempotency.py [订单号]
 """
 from __future__ import annotations
 

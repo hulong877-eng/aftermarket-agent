@@ -2,7 +2,7 @@
 # 一次跑完五条验证；单条失败不中断，最后汇总。
 # 前置：.env 存在、docker 可用、栈已构建。
 set -uo pipefail
-cd "$(dirname "$0")/.."
+cd "$(dirname "$0")/../.."
 
 STAMP=$(date +%Y%m%d-%H%M)
 LOG="docs/verification/runbook-$STAMP.log"
@@ -69,25 +69,24 @@ preflight() {
 
 run_readiness() {
   set_mode 0 1 || { echo "切同步模式失败"; mode_state; return 1; }
-  ./scripts/verify_readyz.sh
+  ./scripts/verify/verify_readyz.sh
 }
 
 run_retry() {
   set_mode 0 1 || { echo "切同步模式失败"; mode_state; return 1; }
-  ./scripts/verify_retry_backoff.sh
+  ./scripts/verify/verify_retry_backoff.sh
 }
 
 run_async_checks() {
   set_mode 1 1 || { echo "切异步模式失败"; mode_state; return 1; }
   export TOKEN="$(login demo@example.com demo12345)"
-  ./scripts/verify_job_survives.sh || return 1
-  ./scripts/verify_drain.sh || return 1
+  ./scripts/verify/verify_shutdown.sh || return 1
 }
 
 run_reaper() {
   set_mode 1 1 || { echo "切异步模式失败"; mode_state; return 1; }
   export TOKEN="$(login demo@example.com demo12345)"
-  ./scripts/ci_reaper_dup.py || return 1
+  ./scripts/ci/ci_reaper_dup.py || return 1
 }
 
 cleanup() {
