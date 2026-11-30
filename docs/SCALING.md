@@ -48,7 +48,7 @@ SSE 是 `after=seq` 的**消息回放**，任何副本都能从 Postgres 读同�
 
 | 概念 | Compose | K8s |
 |---|---|---|
-| 副本数 | `deploy.replicas` | `Deployment.spec.replicas` |
+| 副本数 | `--scale` | `Deployment.spec.replicas` |
 | 服务发现 | Docker DNS + 服务名 | `Service` + CoreDNS |
 | 负载均衡 | nginx upstream / DNS 轮询 | kube-proxy |
 | 健康检查 | `healthcheck` | readiness/livenessProbe |
@@ -57,13 +57,14 @@ SSE 是 `after=seq` 的**消息回放**，任何副本都能从 Postgres 读同�
 | 自动扩缩 | 无 | HPA |
 | 配置 | `env_file` | ConfigMap/Secret |
 
-`deploy/k8s/` 只是对照清单，没有应用到集群；单节点 kind 证明不了调度能力，所以不表演。
+清单没有写。没在集群里跑过的东西，写了也只是纸面配置。
 
 ## 不能说的
 
 - 不宣称“生产级水平扩展”；只做单机多副本验证。
 - 不宣称 `order` 可扩；它当前受宿主机端口限制。
 - 不宣称滚动更新零停机；脚本是手动模拟。
+- 不提供 K8s 清单；未验证的配置不进仓库。
 
 ## 上 K8s 时，代码要改什么
 
