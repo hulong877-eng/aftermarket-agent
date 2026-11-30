@@ -105,8 +105,9 @@ def _search_sync(tenant_id: str, query: str, top_k: int) -> list[dict]:
     return out
 
 
-async def search(tenant_id: str, query: str, top_k: int = 4) -> list[dict]:
-    return await asyncio.to_thread(_search_sync, tenant_id, query, top_k)
+def search(tenant_id: str, query: str, top_k: int = 3) -> list[dict]:
+    """同步检索：embedding/Chroma 是 CPU 阻塞，调用方必须 to_thread。"""
+    return _search_sync(tenant_id, query, top_k)
 
 
 async def list_documents(tenant_id: str, limit: int = 50) -> list[dict]:

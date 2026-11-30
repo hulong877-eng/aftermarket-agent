@@ -1,5 +1,7 @@
-"""knowledge：文档入库与检索（REST 管理接口 + gRPC 内部接口）。"""
+"""knowledge：文档入库与检索（REST 管理接口，进程内函数供 agent 调用）。"""
 from __future__ import annotations
+
+import asyncio
 
 from fastapi import APIRouter, Depends, Query
 from pydantic import BaseModel, Field
@@ -34,7 +36,7 @@ async def ingest_doc(body: IngestIn, p: Principal = Depends(require_principal)):
 
 @router.post("/v1/knowledge/search")
 async def search_docs(body: SearchIn, p: Principal = Depends(require_principal)):
-    rows = await search(p.tenant_id, body.query, body.top_k)
+    rows = await asyncio.to_thread(search, p.tenant_id, body.query, body.top_k)
     return {"query": body.query, "hits": rows}
 
 

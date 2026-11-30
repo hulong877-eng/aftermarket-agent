@@ -1,6 +1,7 @@
 """Agent 工具：schema + 执行。所有调用都带租户隔离与超时。"""
 from __future__ import annotations
 
+import asyncio
 import json
 import os
 import sys
@@ -11,6 +12,7 @@ import httpx
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
+from services.knowledge.store import search as search_policy_store
 from shared.auth import create_access_token
 from shared.circuit import knowledge_breaker, order_breaker
 
@@ -102,25 +104,11 @@ async def _svc_headers(tenant_id: str) -> dict:
 @guarded("search_policy")
 @circuit_guarded(knowledge_breaker)
 async def search_policy(tenant_id: str, query: str) -> dict:
-    import grpc
-
-    from shared.proto import knowledge_pb2 as pb
-    from shared.proto import knowledge_pb2_grpc as pbg
-
-    addr = os.environ.get("KNOWLEDGE_GRPC_ADDR", "knowledge:50051")
-    async with grpc.aio.insecure_channel(addr) as ch:
-        stub = pbg.KnowledgeServiceStub(ch)
-        from shared.config import get_settings
-        resp = await stub.Search(
-            pb.SearchRequest(query=query, top_k=3),
-            metadata=(("x-tenant-id", tenant_id),
-                      ("x-internal-token", get_settings().internal_token)),
-            timeout=3.0,
-        )
+    rows = await asyncio.to_thread(search_policy_store, tenant_id, query, 3)
     return {
         "hits": [
-            {"source": c.source, "content": c.content, "score": round(c.score, 4)}
-            for c in resp.chunks
+            {"source": r["source"], "content": r["content"], "score": round(r["score"], 4)}
+            for r in rows
         ]
     }
 

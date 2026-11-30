@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import asyncio
-import contextlib
 import hmac
 import logging
 from contextlib import asynccontextmanager
@@ -18,19 +17,6 @@ from .errors import AppError
 from .tenant import current_tenant
 
 log = logging.getLogger(__name__)
-
-
-@asynccontextmanager
-async def _grpc_lifespan(serve):
-    stop = asyncio.Event()
-    task = asyncio.create_task(serve(stop))
-    try:
-        yield
-    finally:
-        stop.set()
-        task.cancel()
-        with contextlib.suppress(asyncio.CancelledError):
-            await task
 
 
 MODE_SERVICES = {
@@ -93,10 +79,6 @@ def create_app(mode: str | None = None) -> FastAPI:
             from services.ticket.publisher import lifespan_task
 
             cms.append(lifespan_task())
-        if mode in ("knowledge", "all"):
-            from services.knowledge.grpc_server import serve
-
-            cms.append(_grpc_lifespan(serve))
         for cm in cms:
             await cm.__aenter__()
         if mode in ("knowledge", "all") and settings.knowledge_warm:

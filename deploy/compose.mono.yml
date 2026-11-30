@@ -84,7 +84,6 @@ services:
       AGENT_URL: http://app:8000
       ORDER_URL: http://app:8000
       TICKET_URL: http://app:8000
-      KNOWLEDGE_GRPC_ADDR: 127.0.0.1:50051
       CHROMA_URL: http://chroma:8000
       HF_HOME: /hf-cache
       HF_ENDPOINT: https://hf-mirror.com
@@ -110,10 +109,6 @@ services:
         condition: service_started
       migrate:
         condition: service_completed_successfully
-    networks:
-      default:
-        aliases:
-          - knowledge
     mem_limit: 1536m
     healthcheck:
       test: ["CMD", "python", "-c",

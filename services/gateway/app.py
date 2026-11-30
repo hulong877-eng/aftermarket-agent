@@ -200,19 +200,13 @@ async def guest(request: Request, db: AsyncSession = Depends(get_session)):
     try:
         from pathlib import Path as _Path
 
-        import httpx
+        from services.knowledge.store import ingest as kb_ingest
+
         kb = _Path(__file__).resolve().parents[2] / "data" / "kb"
-        svc = create_access_token("svc-guest", tenant_id, "service")
-        async with httpx.AsyncClient(timeout=30) as c:
-            await asyncio.gather(*[
-                c.post(
-                    "http://knowledge:8000/v1/knowledge/ingest",
-                    json={"title": f.stem, "source": f.name,
-                          "text": f.read_text(encoding="utf-8")},
-                    headers={"Authorization": f"Bearer {svc}"},
-                )
-                for f in sorted(kb.glob("*.md"))
-            ])
+        await asyncio.gather(*[
+            kb_ingest(tenant_id, f.stem, f.name, f.read_text(encoding="utf-8"))
+            for f in sorted(kb.glob("*.md"))
+        ])
     except Exception as e:  # noqa: BLE001 - 知识库失败不应阻断游客登录
         log.warning("guest kb ingest failed: %s", e)
     access, refresh = await _issue(user_id, tenant_id, "customer")

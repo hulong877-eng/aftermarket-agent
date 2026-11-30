@@ -10,11 +10,7 @@ import asyncio
 import sys
 import uuid
 
-import grpc
 import httpx
-
-from shared.proto import knowledge_pb2 as pb
-from shared.proto import knowledge_pb2_grpc as pbg
 
 ok = True
 WRONG = "wrong-token-" + "x" * 40
@@ -82,20 +78,7 @@ async def main() -> int:
             else:
                 check("跨租户 handoff 被拒", False, "demo 租户/用户不存在")
 
-    channel = grpc.aio.insecure_channel("knowledge:50051")
-    stub = pbg.KnowledgeServiceStub(channel)
-    try:
-        await stub.Search(pb.SearchRequest(query="七天无理由", top_k=1),
-                          metadata=(("x-tenant-id", str(uuid.uuid4())),), timeout=3)
-        check("gRPC 无令牌被拒", False, "调用居然成功")
-    except grpc.aio.AioRpcError as e:
-        check("gRPC 无令牌被拒", e.code() == grpc.StatusCode.UNAUTHENTICATED, str(e.code()))
-    finally:
-        await channel.close()
 
-    print("\nP0 CHECK", "PASS" if ok else "FAIL")
-    return 0 if ok else 1
-
-
+# gRPC 已移除；模块边界由 tests/boundaries/test_no_internal_http.py 覆盖。
 if __name__ == "__main__":
     sys.exit(asyncio.run(main()))
