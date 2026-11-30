@@ -3,7 +3,7 @@
 真正的运行时验证见 tests/integration/test_rls_runtime.py。
 
 用法：
-    docker compose --project-directory . -f deploy/compose.mono.yml \
+    docker compose --project-directory . -f deploy/compose.yml \
       exec -T app python -m scripts.rls_check
 需要先执行 alembic upgrade head（0007 + 0010 + 0015）。
 """

@@ -10,9 +10,9 @@ mkdir -p docs/verification
 : > "$LOG"
 exec > >(tee -a "$LOG") 2>&1
 
-COMPOSE=(docker compose --project-directory . -f deploy/compose.yml -f deploy/compose.scale.yml)
+COMPOSE=(docker compose --project-directory . -f deploy/compose.yml)
 ADMIN_TOKEN=""
-NAMES=("readiness" "retry_backoff" "job_survives+drain" "replicas+reaper" "restore")
+NAMES=("readiness" "retry_backoff" "job_survives+drain" "reaper" "restore")
 STATUS=()
 SECONDS_USED=()
 REASONS=()
@@ -35,16 +35,13 @@ wait_ready() {
 }
 
 mode_state() {
-  echo "CHAT_ASYNC chat=$("${COMPOSE[@]}" exec -T chat printenv CHAT_ASYNC 2>/dev/null | tr -d '\r' || echo '?')" \
+  echo "CHAT_ASYNC app=$("${COMPOSE[@]}" exec -T app printenv CHAT_ASYNC 2>/dev/null | tr -d '\r' || echo '?')" \
        "worker=$("${COMPOSE[@]}" exec -T worker printenv CHAT_ASYNC 2>/dev/null | tr -d '\r' || echo '?')"
-  echo "replicas chat=$("${COMPOSE[@]}" ps --format '{{.Service}}' chat worker 2>/dev/null | grep -c chat || true)" \
-       "worker=$("${COMPOSE[@]}" ps --format '{{.Service}}' chat worker 2>/dev/null | grep -c worker || true)"
 }
 
 set_mode() {
   local async="$1" scale="$2"
-  CHAT_ASYNC="$async" "${COMPOSE[@]}" up -d --scale chat="$scale" --scale agent="$scale" \
-    --scale worker="$scale" chat worker
+  CHAT_ASYNC="$async" "${COMPOSE[@]}" up -d app worker
   "${COMPOSE[@]}" restart nginx
   wait_ready
 }
@@ -87,16 +84,14 @@ run_async_checks() {
   ./scripts/verify_drain.sh || return 1
 }
 
-run_replicas() {
-  CHAT_ASYNC=1 ./scripts/scale_up.sh || { echo "scale_up 失败"; mode_state; return 1; }
+run_reaper() {
+  set_mode 1 1 || { echo "切异步模式失败"; mode_state; return 1; }
   export TOKEN="$(login demo@example.com demo12345)"
   ./scripts/ci_reaper_dup.py || return 1
-  python scripts/check_replicas.py || return 1
 }
 
 cleanup() {
-  CHAT_ASYNC=0 ./scripts/scale_down.sh >/dev/null 2>&1 || true
-  CHAT_ASYNC=0 "${COMPOSE[@]}" up -d --scale chat=1 --scale agent=1 --scale worker=1 chat worker >/dev/null 2>&1 || true
+  CHAT_ASYNC=0 "${COMPOSE[@]}" up -d app worker >/dev/null 2>&1 || true
   "${COMPOSE[@]}" restart nginx >/dev/null 2>&1 || true
   "${COMPOSE[@]}" exec -T redis redis-cli DEL delayed:events >/dev/null 2>&1 || true
   if [ -n "$ADMIN_TOKEN" ]; then
@@ -115,7 +110,7 @@ if preflight; then
   step 1 readiness run_readiness
   step 2 retry_backoff run_retry
   step 3 job_survives+drain run_async_checks
-  step 4 replicas+reaper run_replicas
+  step 4 reaper run_reaper
   step 5 restore run_restore
 else
   echo "preflight FAIL，后续跳过"

@@ -7,9 +7,8 @@
 readiness 和 retry 用同步模式；job survives、drain、reaper 需要异步模式。总控脚本会自动切，手动跑异步项前执行：
 
 ```bash
-CHAT_ASYNC=1 docker compose -f deploy/compose.yml -f deploy/compose.scale.yml \
-  up -d chat worker
-docker compose -f deploy/compose.yml -f deploy/compose.scale.yml restart nginx
+CHAT_ASYNC=1 docker compose -f deploy/compose.yml up -d app worker
+docker compose -f deploy/compose.yml restart nginx
 ```
 
 也可以直接跑总控，它按顺序切模式并生成报告：
@@ -41,7 +40,7 @@ docker compose --project-directory . -f deploy/compose.yml unpause postgres
 
 预期：paused 时 `/readyz` 返回 503 且 `checks.db=fail`；`/healthz` 始终 200；unpause 后 `/readyz` 恢复 200。
 
-失败时看：`docker compose logs gateway --tail=50`、`docker compose ps postgres`；确认 nginx 有 `location = /readyz`，不是落到前端 `location /`。
+失败时看：`docker compose logs app --tail=50`、`docker compose ps postgres`；确认 nginx 有 `location = /readyz`，不是落到前端 `location /`。
 
 ### 2a. 任务不丢：stop worker 后 job 仍能落 DONE
 
@@ -75,17 +74,16 @@ drained, remaining=0
 
 失败时看：`docker compose logs worker --tail=100`；确认 `stop_grace_period=30s`、Dockerfile `--timeout-graceful-shutdown 25`。
 
-### 3. reaper 去重：2 个 worker，只写一条兜底消息
+### 3. reaper 去重：单 worker，只写一条兜底消息
 
-前置：`CHAT_ASYNC=1`，**先 `./scripts/scale_up.sh`**，worker 至少 2 个；数据库可 `exec`。
+前置：`CHAT_ASYNC=1`，worker 正常运行；数据库可 `exec`。
 
 ```bash
 export TOKEN='<token>'
-./scripts/scale_up.sh
 python scripts/ci_reaper_dup.py
 ```
 
-脚本会先检查 worker 数 >= 2，否则 exit 2；然后把 job 置 `RUNNING`、`started_at` 回拨 200 秒，等 75 秒，断言：
+脚本把 job 置 `RUNNING`、`started_at` 回拨 200 秒，等 75 秒，断言：
 
 ```text
 status=FAILED error=timeout fallback=1 reaped=1
@@ -96,30 +94,9 @@ REAPER_DUP PASS
 
 失败时看：`docker compose logs worker | grep "reaped"`；若 `fallback=2`，说明 `run_turn` 与 reaper 都写了消息。
 
-### 4. 多副本分布：入口/内部各至少 2 个实例
+### 4. 重投间隔：2 秒、4 秒，第 3 次死信
 
-前置：本机可以 `docker compose`；`.env` 有 `INTERNAL_TOKEN`。
-
-```bash
-./scripts/scale_up.sh
-python scripts/check_replicas.py
-```
-
-预期输出形如：
-
-```text
-entry_lb: {'chat-1a2b': 16, 'chat-9f3c': 14}
-internal_lb: {'agent-2c3d': 15, 'agent-7e8f': 15}
-worker_consumers: 2
-db_connections: 88/200
-distribution PASS
-```
-
-失败时看：`docker compose ps` 是否真有 2 个副本；`restart nginx` 后是否重新解析 chat/agent 的 A 记录；`XINFO CONSUMERS stream:events worker` 是否有 2 个 consumer。
-
-### 5. 重投间隔：2 秒、4 秒，第 3 次死信
-
-前置：worker/order/ticket/gateway 正常，`DEMO_MODE=1`，admin/demo/boss 账号可用。
+前置：worker/app 正常，`DEMO_MODE=1`，admin/demo/boss 账号可用。
 
 一键命令：
 
