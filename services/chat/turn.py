@@ -24,14 +24,28 @@ async def _agent_post(payload: dict) -> httpx.Response:
         )
 
 
-async def run_turn(conversation_id: str, tenant_id: str, user_id: str, text: str) -> dict:
-    payload = {"conversation_id": conversation_id, "tenant_id": tenant_id,
-               "user_id": user_id, "text": text}
-    try:
+async def _call_agent(payload: dict, retries: int = 1) -> httpx.Response:
+    """agent 409 表示会话状态被其他副本更新；重试一次，仍冲突返回 409。"""
+    r = await agent_breaker.call(
+        _agent_post, payload,
+        failure_check=lambda resp: resp.status_code >= 500,
+    )
+    while r.status_code == 409 and retries > 0:
+        retries -= 1
         r = await agent_breaker.call(
             _agent_post, payload,
             failure_check=lambda resp: resp.status_code >= 500,
         )
+    if r.status_code == 409:
+        raise AppError(Code.STATE_CONFLICT, "会话正忙，请重试")
+    return r
+
+
+async def run_turn(conversation_id: str, tenant_id: str, user_id: str, text: str) -> dict:
+    payload = {"conversation_id": conversation_id, "tenant_id": tenant_id,
+               "user_id": user_id, "text": text}
+    try:
+        r = await _call_agent(payload)
         if r.status_code >= 400:
             raise AppError(Code.UPSTREAM_UNAVAILABLE, f"agent 错误 {r.status_code}: {r.text[:200]}")
         result = r.json()
