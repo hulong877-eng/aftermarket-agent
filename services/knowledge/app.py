@@ -9,7 +9,7 @@ from pydantic import BaseModel, Field
 from shared.auth import Principal, require_principal
 from shared.errors import AppError, Code
 
-from .store import delete_document, ingest, list_documents, search
+from .service import delete_document, ingest, list_documents, search
 
 router = APIRouter(tags=["knowledge"])
 

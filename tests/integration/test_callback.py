@@ -68,13 +68,11 @@ def test_callback_signature_dedupe_and_ordering():
         refund_id = None
         deadline = time.time() + 30
         while time.time() < deadline:
-            rows = c.get(f"{ADMIN}/internal/refunds",
-                         headers={"X-Internal-Token": INTERNAL, "X-Tenant-Id": tenant})
+            rows = c.get(f"{BASE}/v1/tickets/{tid}", headers=dh)
             if rows.status_code == 200:
-                for r in rows.json().get("items", []):
-                    if r["ticket_id"] == tid:
-                        refund_id = r["id"]
-                        break
+                refunds = rows.json().get("refunds", [])
+                if refunds:
+                    refund_id = refunds[-1]["id"]
             if refund_id:
                 break
             time.sleep(1)

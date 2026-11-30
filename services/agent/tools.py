@@ -1,20 +1,19 @@
-"""Agent 工具：schema + 执行。所有调用都带租户隔离与超时。"""
+"""Agent 工具：schema + 执行。所有调用都走进程内 service，带租户隔离与熔断。"""
 from __future__ import annotations
 
 import asyncio
 import json
-import os
 import sys
 from pathlib import Path
 from typing import Any
 
-import httpx
-
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
-from services.knowledge.store import search as search_policy_store
-from shared.auth import create_access_token
+from services.knowledge.service import search as search_policy_store
+from services.order import service as order_service
+from services.ticket import service as ticket_service
 from shared.circuit import knowledge_breaker, order_breaker
+from shared.errors import AppError, Code
 
 from .tool_guard import circuit_guarded, guarded
 
@@ -88,17 +87,12 @@ TOOL_SPECS: list[dict] = [
 ]
 
 
-def _order_url() -> str:
-    return os.environ.get("ORDER_URL", "http://order:8000")
-
-
-def _ticket_url() -> str:
-    return os.environ.get("TICKET_URL", "http://ticket:8000")
-
-
-async def _svc_headers(tenant_id: str) -> dict:
-    token = create_access_token("svc-agent", tenant_id, "service")
-    return {"Authorization": f"Bearer {token}"}
+def _tool_error(e: AppError) -> dict:
+    if e.code == Code.NOT_FOUND:
+        return {"error": "订单不存在" if "订单" in e.message else "工单不存在"}
+    if e.code == Code.UPSTREAM_UNAVAILABLE:
+        return {"error": e.message, "upstream": True}
+    return {"error": e.message}
 
 
 @guarded("search_policy")
@@ -116,73 +110,46 @@ async def search_policy(tenant_id: str, query: str) -> dict:
 @guarded("get_order")
 @circuit_guarded(order_breaker)
 async def get_order(tenant_id: str, order_no: str) -> dict:
-    async with httpx.AsyncClient(timeout=3) as c:
-        r = await c.get(f"{_order_url()}/v1/orders/{order_no}", headers=await _svc_headers(tenant_id))
-    if r.status_code == 404:
-        return {"error": "订单不存在"}
-    if r.status_code >= 500:
-        return {"error": f"订单服务错误 {r.status_code}", "upstream": True}
-    if r.status_code >= 400:
-        return {"error": f"订单服务错误 {r.status_code}"}
-    return r.json()
+    try:
+        return await order_service.get_order(tenant_id, order_no)
+    except AppError as e:
+        return _tool_error(e)
 
 
 @guarded("get_shipment")
 @circuit_guarded(order_breaker)
 async def get_shipment(tenant_id: str, order_no: str) -> dict:
-    async with httpx.AsyncClient(timeout=3) as c:
-        r = await c.get(f"{_order_url()}/v1/shipments/{order_no}", headers=await _svc_headers(tenant_id))
-    if r.status_code == 404:
-        return {"error": "暂无物流信息"}
-    if r.status_code >= 500:
-        return {"error": f"物流服务错误 {r.status_code}", "upstream": True}
-    if r.status_code >= 400:
-        return {"error": f"物流服务错误 {r.status_code}"}
-    return r.json()
+    try:
+        return await order_service.get_shipment(tenant_id, order_no)
+    except AppError as e:
+        return {"error": "暂无物流信息"} if e.code == Code.NOT_FOUND else _tool_error(e)
 
 
 @guarded("get_ticket_status")
 async def get_ticket_status(tenant_id: str, ticket_id: str | None = None,
                             order_no: str | None = None) -> dict:
-    headers = await _svc_headers(tenant_id)
-    async with httpx.AsyncClient(timeout=3) as c:
+    try:
         if ticket_id:
-            r = await c.get(f"{_ticket_url()}/v1/tickets/{ticket_id}", headers=headers)
-            if r.status_code == 404:
-                return {"error": "工单不存在"}
-            if r.status_code >= 400:
-                return {"error": f"工单服务错误 {r.status_code}"}
-            return {"ticket": r.json()}
+            return {"ticket": await ticket_service.get_ticket(ticket_id, tenant_id)}
         if order_no:
-            r = await c.get(f"{_ticket_url()}/v1/tickets",
-                            params={"order_no": order_no, "limit": 5}, headers=headers)
-            if r.status_code >= 400:
-                return {"error": f"工单服务错误 {r.status_code}"}
-            items = r.json().get("items") or []
-            if not items:
-                return {"error": "没有找到该订单的工单"}
-            return {"tickets": items}
+            items = await ticket_service.list_tickets(tenant_id, order_no=order_no, limit=5)
+            return {"tickets": items} if items else {"error": "没有找到该订单的工单"}
+    except AppError as e:
+        return _tool_error(e)
     return {"error": "需要 ticket_id 或 order_no"}
 
 
 @guarded("create_ticket")
 @circuit_guarded(order_breaker)
-async def create_ticket(tenant_id: str, conversation_id: str, order_no: str, type_: str, reason: str) -> dict:
-    headers = {
-        **(await _svc_headers(tenant_id)),
-        "Idempotency-Key": f"agent:{conversation_id}:{order_no}:{type_}",
-    }
-    async with httpx.AsyncClient(timeout=5) as c:
-        r = await c.post(
-            f"{_ticket_url()}/v1/tickets",
-            json={"order_no": order_no, "type": type_, "reason": reason},
-            headers=headers,
+async def create_ticket(tenant_id: str, conversation_id: str, order_no: str,
+                        type_: str, reason: str) -> dict:
+    try:
+        return await ticket_service.create_ticket(
+            tenant_id, "svc-agent", order_no, type_, reason,
+            f"agent:{conversation_id}:{order_no}:{type_}",
         )
-    if r.status_code >= 500:
-        return {"error": f"建单失败 {r.status_code}: {r.text[:120]}", "upstream": True}
-    if r.status_code >= 400:
-        return {"error": f"建单失败 {r.status_code}: {r.text[:120]}"}
-    return r.json()
+    except AppError as e:
+        return _tool_error(e)
 
 
 async def execute(name: str, args: dict[str, Any], tenant_id: str, conversation_id: str) -> dict:
@@ -206,26 +173,4 @@ def to_fact_card(name: str, result: dict) -> str:
     """工具结果压缩成一行事实卡，避免把原始 JSON 塞进上下文。"""
     if "error" in result:
         return f"[{name}] 失败：{result['error']}"
-    if name == "search_policy":
-        hits = result.get("hits") or []
-        if not hits:
-            return "[政策] 未检索到相关内容"
-        top = hits[0]
-        return f"[政策] {top['source']}（score {top['score']}）：{top['content'][:120]}"
-    if name == "get_order":
-        return (
-            f"[订单 {result.get('order_no')}] {result.get('status')} · 实付 ¥{result.get('amount')} · "
-            f"已退 ¥{result.get('refunded_total', 0)}"
-        )
-    if name == "get_shipment":
-        return f"[物流] {result.get('carrier')} {result.get('tracking_no')} · {result.get('status')}"
-    if name == "get_ticket_status":
-        ticket = result.get("ticket")
-        if ticket:
-            return (f"[工单 {ticket.get('id')}] {ticket.get('status')} · ¥{ticket.get('amount')} · "
-                    f"{ticket.get('type')}")
-        items = result.get("tickets") or []
-        return f"[工单] 共 {len(items)} 条，最新 {items[0].get('status') if items else '-'}"
-    if name == "create_ticket":
-        return f"[工单 {result.get('ticket_id')}] {result.get('status')} · ¥{result.get('amount')}"
-    return f"[{name}] {json.dumps(result, ensure_ascii=False)[:160]}"
+    return f"[{name}] {json.dumps(result, ensure_ascii=False)[:300]}"

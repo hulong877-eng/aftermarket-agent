@@ -26,8 +26,6 @@ class Settings(BaseSettings):
     internal_token: str = Field(min_length=32)
     payment_mock_secret: str = Field(min_length=16)
     chat_async: int = 0
-    order_url: str = "http://order:8000"
-    ticket_url: str = "http://ticket:8000"
     chroma_url: str = "http://chroma:8000"
     embedding_model: str = "BAAI/bge-small-zh-v1.5"
     hf_home: str = "/hf-cache"

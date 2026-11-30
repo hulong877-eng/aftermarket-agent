@@ -8,13 +8,15 @@ import os
 import signal
 import time
 
-import httpx
 import redis.asyncio as aioredis
 from prometheus_client import Counter, Gauge, start_http_server
 from sqlalchemy import text
 
+from services.order import service as order_service
+from services.ticket import service as ticket_service
 from shared.config import get_settings
 from shared.db import system_session
+from shared.errors import AppError
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 log = logging.getLogger("worker")
@@ -39,34 +41,21 @@ class NonRetryable(Exception):
     """4xx 等不可重试错误：直接进死信，避免无效重试。"""
 
 
-async def handle_refund(http: httpx.AsyncClient, ev: dict) -> None:
-    s = get_settings()
+async def handle_refund(ev: dict) -> None:
     payload = ev["payload"]
     ticket_id = payload["ticket_id"]
-    r = await http.post(
-        f"{s.order_url}/internal/refunds",
-        json={
-            "ticket_id": ticket_id,
-            "order_no": payload.get("order_no"),
-            "amount": payload.get("amount"),
-            "idem_key": payload.get("idem_key", f"refund:{ticket_id}"),
-        },
-        headers={"X-Internal-Token": s.internal_token, "X-Tenant-Id": ev["tenant_id"]},
-    )
-    if r.status_code >= 500 or r.status_code == 429:
-        raise RuntimeError(f"order refund {r.status_code}")
-    if r.status_code >= 400:
-        raise NonRetryable(f"order refund {r.status_code}: {r.text[:200]}")
-    r.raise_for_status()
-    result = r.json()
+    try:
+        result = await order_service.create_refund(
+            ev["tenant_id"], ticket_id, float(payload["amount"]),
+            payload.get("idem_key", f"refund:{ticket_id}"), payload.get("order_no"),
+        )
+    except AppError as e:
+        if e.http_status in (400, 404, 409):
+            raise NonRetryable(f"order refund {e.http_status}: {e.message}") from e
+        raise RuntimeError(f"order refund {e.http_status}: {e.message}") from e
     REFUNDS.labels(str(result.get("status", "UNKNOWN"))).inc()
-    r = await http.post(
-        f"{s.ticket_url}/internal/tickets/{ticket_id}/refund-result",
-        json={"status": result["status"], "refund_id": result["refund_id"]},
-        headers={"X-Internal-Token": s.internal_token, "X-Tenant-Id": ev["tenant_id"]},
-    )
-    if r.status_code >= 400:
-        raise RuntimeError(f"ticket writeback {r.status_code}: {r.text[:200]}")
+    await ticket_service.apply_refund_result(
+        ticket_id, ev["tenant_id"], result["status"], result["refund_id"], None)
 
 
 async def handle_notify(ev: dict) -> None:
@@ -86,7 +75,7 @@ async def handle_notify(ev: dict) -> None:
         await db.commit()
 
 
-async def dispatch(http: httpx.AsyncClient, ev: dict) -> None:
+async def dispatch(ev: dict) -> None:
     et = ev["event_type"]
     if et == "refund.requested":
         # 退款需要订单号：从 ticket 侧带过来，或在 payload 里补
@@ -100,30 +89,25 @@ async def dispatch(http: httpx.AsyncClient, ev: dict) -> None:
                 ).first()
                 if row:
                     ev["payload"]["order_no"] = row[0]
-        await handle_refund(http, ev)
+        await handle_refund(ev)
     elif et == "notify.requested":
         await handle_notify(ev)
     else:
         log.info("skip event %s", et)
 
 
-async def mark_refund_failed(http: httpx.AsyncClient, ev: dict, error: str) -> None:
+async def mark_refund_failed(ev: dict, error: str) -> None:
     """重试耗尽后回写失败状态，让工单进入 REFUND_FAILED（可转人工）。"""
-    s = get_settings()
     try:
-        await http.post(
-            f"{s.ticket_url}/internal/tickets/{ev['payload']['ticket_id']}/refund-result",
-            json={"status": "FAILED", "error": error[:200]},
-            headers={"X-Internal-Token": s.internal_token, "X-Tenant-Id": ev["tenant_id"]},
-            timeout=5.0,
-        )
+        await ticket_service.apply_refund_result(
+            ev["payload"]["ticket_id"], ev["tenant_id"], "FAILED", None, error[:200])
         REFUNDS.labels("FAILED").inc()
         log.info("marked ticket %s REFUND_FAILED", ev["payload"]["ticket_id"])
     except Exception:
         log.exception("mark refund failed error")
 
 
-async def process(r: aioredis.Redis, http: httpx.AsyncClient, msg_id: str, fields: dict) -> None:
+async def process(r: aioredis.Redis, msg_id: str, fields: dict) -> None:
     ev = {
         "event_id": fields["event_id"],
         "tenant_id": fields["tenant_id"],
@@ -143,7 +127,7 @@ async def process(r: aioredis.Redis, http: httpx.AsyncClient, msg_id: str, field
             await r.xack(STREAM, GROUP, msg_id)
             return
 
-        await dispatch(http, ev)
+        await dispatch(ev)
 
         async with system_session() as db:
             await db.execute(
@@ -161,7 +145,7 @@ async def process(r: aioredis.Redis, http: httpx.AsyncClient, msg_id: str, field
         log.warning("event %s failed (attempt %s): %s", ev["event_id"], attempts, e)
         if attempts >= 3:
             if ev["event_type"] == "refund.requested":
-                await mark_refund_failed(http, ev, str(e))
+                await mark_refund_failed(ev, str(e))
             await r.xadd(DEAD, {**fields, "error": str(e)[:500]})
             await r.xack(STREAM, GROUP, msg_id)
             log.error("event %s -> dead letter", ev["event_id"])
@@ -198,7 +182,7 @@ async def requeue_due(r) -> int:
     return moved
 
 
-async def reclaim(r, http: httpx.AsyncClient) -> None:
+async def reclaim(r) -> None:
     """认领闲置 pending 消息，避免 consumer 名变化后消息永久卡在 PEL。"""
     start = "0-0"
     while True:
@@ -212,7 +196,7 @@ async def reclaim(r, http: httpx.AsyncClient) -> None:
         for msg_id, fields in messages:
             if fields:
                 log.warning("reclaimed pending %s", msg_id)
-                await process(r, http, msg_id, fields)
+                await process(r, msg_id, fields)
         if not messages or str(next_id) in ("0-0", "0"):
             return
         start = next_id
@@ -255,41 +239,40 @@ async def main() -> None:
         await fail_disabled_pending()
     last_reclaim = 0.0
     last_pending = 0.0
-    async with httpx.AsyncClient(timeout=5.0) as http:
-        while not stop.is_set():
-            now = time.monotonic()
-            if now - last_reclaim > 30:
-                await reclaim(r, http)
-                last_reclaim = now
-            if now - last_pending > 15:
+    while not stop.is_set():
+        now = time.monotonic()
+        if now - last_reclaim > 30:
+            await reclaim(r)
+            last_reclaim = now
+        if now - last_pending > 15:
+            try:
+                info = await r.xpending(STREAM, GROUP)
+                PENDING.set(int(info.get("pending", 0)) if isinstance(info, dict) else int(info[0]))
+            except Exception:  # noqa: BLE001 - 指标失败不影响消费
+                pass
+            last_pending = now
+        try:
+            await requeue_due(r)
+        except Exception:  # noqa: BLE001
+            log.exception("delayed requeue loop failed")
+        try:
+            resp = await r.xreadgroup(GROUP, CONSUMER, {STREAM: ">"}, count=10, block=1000)
+        except Exception as e:
+            if "NOGROUP" in str(e):
+                # 流或消费组被清空（例如重置演示数据）后自动重建
                 try:
-                    info = await r.xpending(STREAM, GROUP)
-                    PENDING.set(int(info.get("pending", 0)) if isinstance(info, dict) else int(info[0]))
-                except Exception:  # noqa: BLE001 - 指标失败不影响消费
+                    await r.xgroup_create(STREAM, GROUP, id="0", mkstream=True)
+                except Exception:
                     pass
-                last_pending = now
-            try:
-                await requeue_due(r)
-            except Exception:  # noqa: BLE001
-                log.exception("delayed requeue loop failed")
-            try:
-                resp = await r.xreadgroup(GROUP, CONSUMER, {STREAM: ">"}, count=10, block=1000)
-            except Exception as e:
-                if "NOGROUP" in str(e):
-                    # 流或消费组被清空（例如重置演示数据）后自动重建
-                    try:
-                        await r.xgroup_create(STREAM, GROUP, id="0", mkstream=True)
-                    except Exception:
-                        pass
-                    continue
-                log.exception("xreadgroup failed")
-                await asyncio.sleep(1)
                 continue
-            if not resp:
-                continue
-            for _stream, messages in resp:
-                for msg_id, fields in messages:
-                    await process(r, http, msg_id, fields)
+            log.exception("xreadgroup failed")
+            await asyncio.sleep(1)
+            continue
+        if not resp:
+            continue
+        for _stream, messages in resp:
+            for msg_id, fields in messages:
+                await process(r, msg_id, fields)
     log.info("draining: %d tasks", len(tasks))
     remaining = await drain(tasks)
     log.info("drained, remaining=%d", remaining)

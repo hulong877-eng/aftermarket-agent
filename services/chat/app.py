@@ -3,14 +3,13 @@ from __future__ import annotations
 
 import asyncio
 import json
-import os
 
-import httpx
 from fastapi import APIRouter, Depends, Header, Query
 from fastapi.responses import JSONResponse, StreamingResponse
 from prometheus_client import Gauge
 from pydantic import BaseModel, Field
 
+from services.agent.runtime import load_state, save_state
 from shared.auth import Principal, require_principal
 from shared.config import get_settings
 from shared.db import tenant_session
@@ -29,8 +28,6 @@ from .store import (
 from .turn import run_turn
 
 router = APIRouter(tags=["chat"])
-AGENT_URL = os.environ.get("AGENT_URL", "http://agent:8000")
-INTERNAL_TOKEN = get_settings().internal_token
 STAFF = {"agent", "supervisor", "admin"}
 SSE_CONNECTIONS = Gauge("sse_connections", "SSE 连接数", ["service"])
 
@@ -62,22 +59,9 @@ def _staff(p: Principal) -> Principal:
 
 async def _agent_state(cid: str, tenant_id: str) -> dict:
     try:
-        async with httpx.AsyncClient(timeout=3) as c:
-            r = await c.get(f"{AGENT_URL}/v1/agent/state/{cid}",
-                            headers={"X-Internal-Token": INTERNAL_TOKEN,
-                                     "X-Tenant-Id": tenant_id})
-        return r.json() if r.status_code == 200 else {}
-    except httpx.HTTPError:
+        return await load_state(cid, tenant_id)
+    except Exception:  # noqa: BLE001 - 状态读取失败不阻断会话详情
         return {}
-
-
-async def _agent_post(payload: dict) -> httpx.Response:
-    async with httpx.AsyncClient(timeout=90) as c:
-        return await c.post(
-            f"{AGENT_URL}/v1/agent/run",
-            json=payload,
-            headers={"X-Internal-Token": INTERNAL_TOKEN},
-        )
 
 
 @router.post("/v1/chat/messages", status_code=201)
@@ -178,11 +162,11 @@ async def request_handoff(conversation_id: str, p: Principal = Depends(require_p
     await set_mode(conversation_id, p.tenant_id, "human")
     await add_message(p.tenant_id, conversation_id, "system", "用户请求人工客服，已进入人工队列。", "system")
     try:
-        async with httpx.AsyncClient(timeout=3) as c:
-            await c.post(f"{AGENT_URL}/v1/agent/handoff/{conversation_id}",
-                         headers={"X-Internal-Token": INTERNAL_TOKEN,
-                                  "X-Tenant-Id": p.tenant_id})
-    except httpx.HTTPError:
+        await save_state(conversation_id, p.tenant_id, {
+            "state": "HANDOFF", "intent": "handoff", "slots": {}, "pending": {},
+            "clarify_count": 0,
+        })
+    except Exception:  # noqa: BLE001 - 状态写入失败不阻断人工接管
         pass
     return {"conversation_id": conversation_id, "mode": "human"}
 

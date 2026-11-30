@@ -200,7 +200,7 @@ async def guest(request: Request, db: AsyncSession = Depends(get_session)):
     try:
         from pathlib import Path as _Path
 
-        from services.knowledge.store import ingest as kb_ingest
+        from services.knowledge.service import ingest as kb_ingest
 
         kb = _Path(__file__).resolve().parents[2] / "data" / "kb"
         await asyncio.gather(*[
