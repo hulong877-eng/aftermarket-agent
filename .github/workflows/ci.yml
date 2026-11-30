@@ -104,7 +104,14 @@ jobs:
           docker compose --project-directory . -f deploy/compose.yml restart nginx
           docker compose --project-directory . -f deploy/compose.yml exec -T redis redis-cli FLUSHDB
           sleep 2
-          python scripts/ci_async_smoke.py
+          if ! python scripts/ci_async_smoke.py > /tmp/async.log 2>&1; then
+            tail -30 /tmp/async.log
+            app_mode=$(docker compose --project-directory . -f deploy/compose.yml exec -T app printenv CHAT_ASYNC || true)
+            worker_mode=$(docker compose --project-directory . -f deploy/compose.yml exec -T worker printenv CHAT_ASYNC || true)
+            msg="app=${app_mode} worker=${worker_mode} :: $(tail -3 /tmp/async.log | tr '\n' ' ')"
+            echo "::error title=async-smoke::${msg}"
+            exit 1
+          fi
       - name: Async worker diagnostics
         if: failure()
         run: |
