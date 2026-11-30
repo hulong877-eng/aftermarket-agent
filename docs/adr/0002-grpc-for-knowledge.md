@@ -61,7 +61,7 @@ P1 有 5 个业务服务，对外必须是 REST + SSE（浏览器与流式协议
 - **期限**：**4 个自然日**（至 2026-12-02）
 - 期限内必须完成：proto 定稿、stub 生成、Search/Health 跑通、deadline 生效（已完成冒烟）
 - **未达标则回退 HTTP**：
-  1. 保留 `proto/` 作为文档
+  1. （已废弃）不保留 `proto/`，当前知识检索为进程内函数调用
   2. `knowledge-service` 暴露 `POST /v1/knowledge/search`（JSON）
   3. `agent-service` 增加 `KnowledgeClient` 适配器，实现两种后端，配置切换
 - 回退不影响 M3 及之后里程碑
