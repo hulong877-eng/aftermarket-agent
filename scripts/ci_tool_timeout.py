@@ -8,14 +8,19 @@ import httpx
 
 BASE = os.environ.get("E2E_BASE", "http://127.0.0.1:8080")
 ADMIN = os.environ.get("E2E_ADMIN", "http://127.0.0.1:18001")
-PROM = os.environ.get("PROM_URL", "http://127.0.0.1:9090")
+METRICS = os.environ.get("METRICS_URL", "http://127.0.0.1:18001/metrics")
 
 
-def metric(query: str) -> float:
-    with httpx.Client(timeout=5) as c:
-        r = c.get(f"{PROM}/api/v1/query", params={"query": query})
-        result = r.json()["data"]["result"]
-    return float(result[0]["value"][1]) if result else 0.0
+def metric(name: str, **labels: str) -> float:
+    text = httpx.get(METRICS, timeout=5).text
+    total = 0.0
+    for line in text.splitlines():
+        if not line.startswith(name + "{"):
+            continue
+        label_part, _, value = line.partition("}")
+        if all(f'{k}="{v}"' in label_part for k, v in labels.items()):
+            total += float(value.strip())
+    return total
 
 
 def main() -> int:
@@ -28,8 +33,8 @@ def main() -> int:
         guest.raise_for_status()
         dh = {"Authorization": f"Bearer {guest.json()['access_token']}"}
 
-        before_timeout = metric('sum(tool_calls_total{tool="get_shipment",status="timeout"})')
-        before_ok = metric('sum(tool_calls_total{tool="search_policy",status="ok"})')
+        before_timeout = metric("tool_calls_total", tool="get_shipment", status="timeout")
+        before_ok = metric("tool_calls_total", tool="search_policy", status="ok")
 
         chaos = c.post(f"{ADMIN}/admin/chaos", json={"mode": "timeout", "duration": 60}, headers=ah)
         assert chaos.status_code == 200, chaos.text
@@ -50,9 +55,9 @@ def main() -> int:
         finally:
             c.post(f"{ADMIN}/admin/chaos", json={"mode": "off", "duration": 0}, headers=ah)
 
-        time.sleep(6)
-        after_timeout = metric('sum(tool_calls_total{tool="get_shipment",status="timeout"})')
-        after_ok = metric('sum(tool_calls_total{tool="search_policy",status="ok"})')
+        time.sleep(2)
+        after_timeout = metric("tool_calls_total", tool="get_shipment", status="timeout")
+        after_ok = metric("tool_calls_total", tool="search_policy", status="ok")
         assert after_timeout > before_timeout, (before_timeout, after_timeout)
         assert after_ok > before_ok, (before_ok, after_ok)
         print(f"tool_timeout PASS get_shipment=timeout search_policy=ok http=201 policy_ms={policy_ms:.0f}")

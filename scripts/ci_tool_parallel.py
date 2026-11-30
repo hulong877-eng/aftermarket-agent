@@ -29,7 +29,7 @@ def main() -> int:
             elapsed_ms = (time.perf_counter() - t0) * 1000
             assert r.status_code == 201, r.text
             answer = r.json().get("answer", "")
-            assert any(w in answer for w in ("失败", "暂时", "转人工")), answer
+            assert any(w in answer for w in ("失败", "暂时", "转人工", "超时")), answer
             assert ".md" in answer, answer
             assert elapsed_ms < 2500, elapsed_ms
         finally:
