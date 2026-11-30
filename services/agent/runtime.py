@@ -13,7 +13,7 @@ from typing import Any
 
 from sqlalchemy import text
 
-from shared.db import session_factory
+from shared.db import tenant_session
 from shared.errors import AppError, Code
 from shared.limits import client as redis_client
 from shared.llm import LLMError, chat
@@ -128,7 +128,7 @@ def _fallback_intent(t: str) -> dict:
 
 
 async def load_state(conversation_id: str, tenant_id: str | None = None) -> dict:
-    async with session_factory()() as db:
+    async with tenant_session(tenant_id) as db:
         row = (
             await db.execute(
                 text(
@@ -146,7 +146,7 @@ async def load_state(conversation_id: str, tenant_id: str | None = None) -> dict
 
 async def save_state(conversation_id: str, tenant_id: str, st: dict,
                      expected_version: int | None = None) -> None:
-    async with session_factory()() as db:
+    async with tenant_session(tenant_id) as db:
         result = await db.execute(
             text(
                 """

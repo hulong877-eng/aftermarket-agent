@@ -1,9 +1,11 @@
-"""RLS 探针：与运行时一致，用 app_rw 登录，验证资金链路策略与最小权限。
+"""RLS 探针：只验证策略存在与 app_rw 权限，不验证 HTTP 运行时路径。
+
+真正的运行时验证见 tests/integration/test_rls_runtime.py。
 
 用法：
-    docker compose --project-directory . -f deploy/compose.yml \
-      exec -T gateway python -m scripts.rls_check
-需要先执行 alembic upgrade head（0007 + 0010）。
+    docker compose --project-directory . -f deploy/compose.mono.yml \
+      exec -T app python -m scripts.rls_check
+需要先执行 alembic upgrade head（0007 + 0010 + 0015）。
 """
 from __future__ import annotations
 
@@ -82,13 +84,13 @@ async def main() -> int:
                 await conn.rollback()
                 check("跨租户写入被拒绝", "row-level security" in str(e).lower(), str(e)[:80])
 
-            # 最小权限：app_rw 不应能读用户表
+            # 最小权限：mono 的 auth 需要 users，但系统内部表仍应对 app_rw 关闭
             try:
-                await conn.execute(text("SELECT count(*) FROM users"))
-                check("app_rw 不能读 users", False, "居然能读")
+                await conn.execute(text("SELECT count(*) FROM notifications"))
+                check("app_rw 不能读 notifications", False, "居然能读")
             except Exception as e:  # noqa: BLE001
                 await conn.rollback()
-                check("app_rw 不能读 users", "permission denied" in str(e).lower(), str(e)[:80])
+                check("app_rw 不能读 notifications", "permission denied" in str(e).lower(), str(e)[:80])
     finally:
         await rw.dispose()
         async with engine().connect() as conn:

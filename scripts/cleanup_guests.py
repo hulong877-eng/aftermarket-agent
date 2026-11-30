@@ -12,7 +12,7 @@ import sys
 
 from sqlalchemy import text
 
-from shared.db import session_factory
+from shared.db import system_session
 
 SQLS = [
     "DELETE FROM chat_jobs WHERE tenant_id = :t",
@@ -41,7 +41,7 @@ SQLS = [
 
 
 async def main(apply: bool) -> int:
-    async with session_factory()() as db:
+    async with system_session() as db:
         rows = (await db.execute(text(
             "SELECT id, name, created_at FROM tenants "
             "WHERE name LIKE 'guest-%' AND created_at < now() - interval '24 hours' "

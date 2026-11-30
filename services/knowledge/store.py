@@ -7,7 +7,7 @@ import uuid
 from sqlalchemy import text
 
 from shared.config import get_settings
-from shared.db import session_factory
+from shared.db import tenant_session
 
 from .chunking import chunk_text
 from .embeddings import encode
@@ -48,7 +48,7 @@ def _ingest_sync(tenant_id: str, doc_id: str, title: str, source: str, content: 
 
 async def ingest(tenant_id: str, title: str, source: str, content: str) -> dict:
     doc_id = str(uuid.uuid4())
-    async with session_factory()() as db:
+    async with tenant_session(tenant_id) as db:
         await db.execute(
             text(
                 "INSERT INTO documents (id, tenant_id, title, source, status) "
@@ -61,12 +61,12 @@ async def ingest(tenant_id: str, title: str, source: str, content: str) -> dict:
     try:
         n = await asyncio.to_thread(_ingest_sync, tenant_id, doc_id, title, source, content)
     except Exception as e:  # noqa: BLE001
-        async with session_factory()() as db:
+        async with tenant_session(tenant_id) as db:
             await db.execute(text("UPDATE documents SET status='FAILED' WHERE id=:id"), {"id": doc_id})
             await db.commit()
         raise RuntimeError(f"向量写入失败: {e}") from e
 
-    async with session_factory()() as db:
+    async with tenant_session(tenant_id) as db:
         for i in range(n):
             await db.execute(
                 text(
@@ -110,7 +110,7 @@ async def search(tenant_id: str, query: str, top_k: int = 4) -> list[dict]:
 
 
 async def list_documents(tenant_id: str, limit: int = 50) -> list[dict]:
-    async with session_factory()() as db:
+    async with tenant_session(tenant_id) as db:
         rows = (
             await db.execute(
                 text(
@@ -125,7 +125,7 @@ async def list_documents(tenant_id: str, limit: int = 50) -> list[dict]:
 
 async def delete_document(tenant_id: str, doc_id: str) -> None:
     await asyncio.to_thread(collection().delete, where={"$and": [{"document_id": doc_id}, {"tenant_id": tenant_id}]})
-    async with session_factory()() as db:
+    async with tenant_session(tenant_id) as db:
         await db.execute(
             text("UPDATE documents SET status='DELETED' WHERE id=:id AND tenant_id=:t"),
             {"id": doc_id, "t": tenant_id},

@@ -11,7 +11,7 @@ from sqlalchemy import text
 from services.chat.jobs import claim_job
 from services.chat.store import add_message
 from services.chat.turn import run_turn
-from shared.db import session_factory
+from shared.db import system_session
 
 log = logging.getLogger("chat-jobs")
 PENDING_JOBS = Gauge("chat_jobs_pending", "pending chat jobs")
@@ -23,17 +23,17 @@ FALLBACK = "抱歉，处理超时，已为您转人工"
 
 
 async def _set_pending() -> None:
-    async with session_factory()() as db:
+    async with system_session() as db:
         n = await db.scalar(text("SELECT count(*) FROM chat_jobs WHERE status = 'PENDING'"))
     PENDING_JOBS.set(int(n or 0))
 
 
 async def consume_once() -> bool:
-    async with session_factory()() as db:
+    async with system_session() as db:
         job = await claim_job(db)
     if not job:
         return False
-    async with session_factory()() as db:
+    async with system_session() as db:
         row = (
             await db.execute(
                 text("SELECT m.content, c.user_id FROM messages m "
@@ -43,7 +43,7 @@ async def consume_once() -> bool:
             )
         ).mappings().first()
     if row is None:
-        async with session_factory()() as db:
+        async with system_session() as db:
             await db.execute(
                 text("UPDATE chat_jobs SET status = 'FAILED', error = 'user message missing', "
                      "finished_at = now(), updated_at = now() WHERE id = :id"),
@@ -57,7 +57,7 @@ async def consume_once() -> bool:
     try:
         out = await run_turn(str(job["conversation_id"]), str(job["tenant_id"]),
                              str(row["user_id"]), row["content"])
-        async with session_factory()() as db:
+        async with system_session() as db:
             updated = await db.execute(
                 text("UPDATE chat_jobs SET status = 'DONE', result_message_id = :m, "
                      "finished_at = now(), updated_at = now(), error = NULL "
@@ -70,7 +70,7 @@ async def consume_once() -> bool:
         JOB_DURATION.observe(time.monotonic() - t0)
         return True
     except Exception as e:  # noqa: BLE001 - 失败要落库并重试
-        async with session_factory()() as db:
+        async with system_session() as db:
             if int(job["attempt"]) < 3:
                 await db.execute(
                     text("UPDATE chat_jobs SET status = 'PENDING', error = :e, "
@@ -107,7 +107,7 @@ async def chat_loop(stop: asyncio.Event) -> None:
 
 async def fail_disabled_pending() -> None:
     """CHAT_ASYNC=0：启动时把遗留 PENDING 标失败，避免静默堆积。"""
-    async with session_factory()() as db:
+    async with system_session() as db:
         await db.execute(
             text("UPDATE chat_jobs SET status = 'FAILED', error = 'async disabled', "
                  "finished_at = now(), updated_at = now() WHERE status = 'PENDING'")
@@ -119,7 +119,7 @@ async def reaper_loop(stop: asyncio.Event) -> None:
     while not stop.is_set():
         await asyncio.sleep(60)
         try:
-            async with session_factory()() as db:
+            async with system_session() as db:
                 rows = (
                     await db.execute(
                         text("UPDATE chat_jobs SET status = 'FAILED', error = 'timeout', "
@@ -130,7 +130,7 @@ async def reaper_loop(stop: asyncio.Event) -> None:
                 ).mappings().all()
                 await db.commit()
             for row in rows:
-                async with session_factory()() as db:
+                async with system_session() as db:
                     already = await db.scalar(
                         text("SELECT 1 FROM messages WHERE conversation_id = :c "
                              "AND role = 'assistant' AND created_at >= :s LIMIT 1"),

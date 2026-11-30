@@ -7,7 +7,7 @@ import uuid
 from sqlalchemy import text
 
 from shared.auth import hash_password
-from shared.db import session_factory
+from shared.db import system_session
 
 TENANT_NAME = "demo-shop"
 
@@ -29,7 +29,7 @@ ORDERS = [
 
 
 async def main() -> None:
-    async with session_factory()() as db:
+    async with system_session() as db:
         row = (await db.execute(text("SELECT id FROM tenants WHERE name = :n"), {"n": TENANT_NAME})).first()
         if row:
             tenant_id = str(row[0])

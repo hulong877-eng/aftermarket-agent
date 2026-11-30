@@ -10,7 +10,7 @@ import redis.asyncio as aioredis
 from sqlalchemy import text
 
 from shared.config import get_settings
-from shared.db import session_factory
+from shared.db import system_session
 
 log = logging.getLogger("outbox")
 STREAM = "stream:events"
@@ -22,7 +22,7 @@ async def run(stop: asyncio.Event) -> None:
     try:
         while not stop.is_set():
             try:
-                async with session_factory()() as db:
+                async with system_session() as db:
                     rows = (
                         await db.execute(
                             text(

@@ -1,11 +1,7 @@
-"""数据库连接与请求级会话。
+"""数据库连接：owner 系统引擎 + app_rw 租户引擎。
 
-租户上下文用会话级 `set_config('app.tenant_id', ..., false)`：
-- 每次从连接池取出会话时先写入当前租户（没有租户则写空）；
-- finally 再清一次，防止上下文泄漏到下一个请求；
-- 即使 finally 清理失败，下一次 checkout 也会覆盖，正确性不依赖单次清理成功。
-
-不用 `SET LOCAL` 的原因：一个请求内会多次 commit，`SET LOCAL` 在第一次 commit 后失效。
+- session_factory()/system_session()：owner，系统级跨租户操作（迁移、seed、worker、reaper、publisher）。
+- tenant_session(tid)/get_session()：app_rw，HTTP 请求路径；没有租户也走 rw，忘记带租户只会返回 0 行。
 """
 from __future__ import annotations
 
@@ -18,34 +14,64 @@ from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 from .config import get_settings
 from .tenant import current_tenant
 
-_engine: AsyncEngine | None = None
-_factory: async_sessionmaker[AsyncSession] | None = None
+_owner_engine: AsyncEngine | None = None
+_owner_factory: async_sessionmaker[AsyncSession] | None = None
+_rw_engine: AsyncEngine | None = None
+_rw_factory: async_sessionmaker[AsyncSession] | None = None
 
 
 def engine() -> AsyncEngine:
-    global _engine
-    if _engine is None:
-        _engine = create_async_engine(
+    global _owner_engine
+    if _owner_engine is None:
+        _owner_engine = create_async_engine(
             get_settings().database_url,
             pool_size=5,
             max_overflow=5,
             pool_pre_ping=True,
             pool_recycle=1800,
         )
-    return _engine
+    return _owner_engine
+
+
+def rw_engine() -> AsyncEngine:
+    global _rw_engine
+    if _rw_engine is None:
+        url = get_settings().database_rw_url or get_settings().database_url
+        _rw_engine = create_async_engine(
+            url,
+            pool_size=5,
+            max_overflow=5,
+            pool_pre_ping=True,
+            pool_recycle=1800,
+        )
+    return _rw_engine
 
 
 def session_factory() -> async_sessionmaker[AsyncSession]:
-    global _factory
-    if _factory is None:
-        _factory = async_sessionmaker(engine(), expire_on_commit=False)
-    return _factory
+    global _owner_factory
+    if _owner_factory is None:
+        _owner_factory = async_sessionmaker(engine(), expire_on_commit=False)
+    return _owner_factory
+
+
+def rw_session_factory() -> async_sessionmaker[AsyncSession]:
+    global _rw_factory
+    if _rw_factory is None:
+        _rw_factory = async_sessionmaker(rw_engine(), expire_on_commit=False)
+    return _rw_factory
+
+
+@asynccontextmanager
+async def system_session() -> AsyncIterator[AsyncSession]:
+    """系统级会话：owner 引擎，允许跨租户；只给 worker/reaper/publisher/seed 用。"""
+    async with session_factory()() as s:
+        yield s
 
 
 @asynccontextmanager
 async def tenant_session(tenant_id: str | None) -> AsyncIterator[AsyncSession]:
-    """带租户上下文的会话：取出连接先覆盖 GUC，归还前再清一次。"""
-    async with session_factory()() as s:
+    """请求级会话：强制 app_rw，并写入 app.tenant_id；无租户写空，RLS 返回 0 行。"""
+    async with rw_session_factory()() as s:
         await s.execute(
             text("SELECT set_config('app.tenant_id', :t, false)"),
             {"t": tenant_id or ""},

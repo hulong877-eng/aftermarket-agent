@@ -14,7 +14,7 @@ from prometheus_client import Counter, Gauge, start_http_server
 from sqlalchemy import text
 
 from shared.config import get_settings
-from shared.db import session_factory
+from shared.db import system_session
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 log = logging.getLogger("worker")
@@ -70,7 +70,7 @@ async def handle_refund(http: httpx.AsyncClient, ev: dict) -> None:
 
 
 async def handle_notify(ev: dict) -> None:
-    async with session_factory()() as db:
+    async with system_session() as db:
         await db.execute(
             text(
                 "INSERT INTO notifications (tenant_id, ticket_id, event_type, channel, payload, status, sent_at) "
@@ -91,7 +91,7 @@ async def dispatch(http: httpx.AsyncClient, ev: dict) -> None:
     if et == "refund.requested":
         # 退款需要订单号：从 ticket 侧带过来，或在 payload 里补
         if not ev["payload"].get("order_no"):
-            async with session_factory()() as db:
+            async with system_session() as db:
                 row = (
                     await db.execute(
                         text("SELECT order_no FROM tickets WHERE id = :id AND tenant_id = :t"),
@@ -132,7 +132,7 @@ async def process(r: aioredis.Redis, http: httpx.AsyncClient, msg_id: str, field
         "payload": json.loads(fields["payload"]),
     }
     try:
-        async with session_factory()() as db:
+        async with system_session() as db:
             seen = (
                 await db.execute(
                     text("SELECT 1 FROM consumed_events WHERE event_id = :id"),
@@ -145,7 +145,7 @@ async def process(r: aioredis.Redis, http: httpx.AsyncClient, msg_id: str, field
 
         await dispatch(http, ev)
 
-        async with session_factory()() as db:
+        async with system_session() as db:
             await db.execute(
                 text("INSERT INTO consumed_events (event_id, consumer) VALUES (:id, :c) ON CONFLICT DO NOTHING"),
                 {"id": ev["event_id"], "c": CONSUMER},

@@ -174,6 +174,11 @@ async def guest(request: Request, db: AsyncSession = Depends(get_session)):
             text("INSERT INTO user_credentials (user_id, password_hash) VALUES (:u, :h)"),
             {"u": user_id, "h": hash_password(secrets.token_urlsafe(24))},
         )
+        # 游客请求没有 JWT 租户；刚建好租户后必须把 GUC 切到新租户，否则 RLS 会拦 orders/shipments
+        await db.execute(
+            text("SELECT set_config('app.tenant_id', :t, false)"),
+            {"t": tenant_id},
+        )
         for no, status, amount in (("A1001", "DELIVERED", 150.0), ("A1003", "PAID", 59.9)):
             await db.execute(
                 text("INSERT INTO orders (tenant_id, order_no, user_id, status, amount) "

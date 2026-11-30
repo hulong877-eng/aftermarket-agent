@@ -15,6 +15,7 @@ class Settings(BaseSettings):
 
     app_mode: str = Field(default="all")
     database_url: str
+    database_rw_url: str = ""
     redis_url: str = "redis://redis:6379/0"
     jwt_secret: str = Field(min_length=16)
     jwt_ttl_seconds: int = 900

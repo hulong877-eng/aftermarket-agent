@@ -57,10 +57,10 @@ async def main() -> int:
             # 跨租户接管：直接构造 A 的会话（不依赖模型），B 租户必须拿不到
             from sqlalchemy import text
 
-            from shared.db import session_factory
+            from shared.db import system_session
 
             cid_a = None
-            async with session_factory()() as db:
+            async with system_session() as db:
                 row = (await db.execute(text(
                     "SELECT t.id, u.id FROM tenants t JOIN users u ON u.tenant_id = t.id "
                     "WHERE t.name = 'demo-shop' AND u.email = 'demo@example.com'"
@@ -76,7 +76,7 @@ async def main() -> int:
             if cid_a:
                 r4 = await c.post(f"{NGINX}/v1/handoff/{cid_a}/request", headers=h)
                 check("跨租户 handoff 被拒", r4.status_code in (403, 404), f"status={r4.status_code}")
-                async with session_factory()() as db:
+                async with system_session() as db:
                     await db.execute(text("DELETE FROM conversations WHERE id = :id"), {"id": cid_a})
                     await db.commit()
             else:
