@@ -166,6 +166,7 @@ async def process(r: aioredis.Redis, http: httpx.AsyncClient, msg_id: str, field
             await r.xack(STREAM, GROUP, msg_id)
             log.error("event %s -> dead letter", ev["event_id"])
         else:
+            # 第 1 次重投 2 秒、第 2 次 4 秒，第 3 次进死信
             score = retry_at(time.time(), attempts)
             await r.zadd(DELAYED, {json.dumps(fields, ensure_ascii=False): score})
             await r.xack(STREAM, GROUP, msg_id)

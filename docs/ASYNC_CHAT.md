@@ -38,5 +38,5 @@ reaper 每 60 秒把 `RUNNING` 超过 180 秒的任务转 FAILED，并写一条�
 
 - 前端未改；202 需要客户端轮询 job 或订阅 stream。
 - job 的 user_message_id 指向第一条用户消息；同 key 重放不会新建 job。
-- 失败重试 3 次后 FAILED；reaper 的超时兜底是独立路径。
+- 失败重投：第 1 次 2 秒、第 2 次 4 秒，第 3 次进死信；reaper 的超时兜底是独立路径。
 - 没有 job 分片/优先级/取消接口。
