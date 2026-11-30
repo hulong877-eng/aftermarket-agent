@@ -10,21 +10,28 @@ spec:
     metadata:
       labels: {app: chat}
     spec:
+      terminationGracePeriodSeconds: 30
       containers:
         - name: chat
-          image: aftermarket-agent:dev
-          command: ["python", "-m", "uvicorn", "run:app", "--host", "0.0.0.0", "--port", "8000"]
+          image: aftermarket-chat:dev
+          command: ["python", "-m", "uvicorn", "run:app", "--host", "0.0.0.0", "--port", "8000",
+                    "--timeout-graceful-shutdown", "25"]
+          env:
+            - {name: APP_MODE, value: chat}
           envFrom:
             - secretRef: {name: aftermarket-env}
           ports: [{containerPort: 8000}]
           readinessProbe:
-            httpGet: {path: /healthz, port: 8000}
+            httpGet: {path: /readyz, port: 8000}
             initialDelaySeconds: 5
             periodSeconds: 5
           livenessProbe:
             httpGet: {path: /healthz, port: 8000}
             initialDelaySeconds: 15
             periodSeconds: 10
+          lifecycle:
+            preStop:
+              exec: {command: ["sleep", "5"]}
           resources:
             requests: {cpu: 100m, memory: 128Mi}
             limits: {cpu: "1", memory: 512Mi}

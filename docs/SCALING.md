@@ -64,3 +64,14 @@ SSE 是 `after=seq` 的**消息回放**，任何副本都能从 Postgres 读同�
 - 不宣称“生产级水平扩展”；只做单机多副本验证。
 - 不宣称 `order` 可扩；它当前受宿主机端口限制。
 - 不宣称滚动更新零停机；脚本是手动模拟。
+
+## 上 K8s 时，代码要改什么
+
+1. **探针**：readiness 打 `/readyz`（DB/Redis 可用），liveness 保留 `/healthz`；不要把 order/agent 这些下游放进 readiness，否则下游抖动会把本服务摘流量。
+2. **停机**：`terminationGracePeriodSeconds: 30` + `preStop: sleep 5`；worker 的 `drain()` 最多等 25 秒，让在跑 job 落 DONE，避免卡 RUNNING 等 reaper。
+3. **HPA 指标**：用 `chat_jobs_pending`（队列长度）而不是 CPU；CPU 对 IO/LLM 等待不敏感。
+4. **外部依赖**：Postgres/Redis/Chroma 不放 Pod 里；用托管实例或独立 StatefulSet，连接数按副本数 × pool 计算。
+5. **配置**：`env_file` → ConfigMap/Secret；`APP_MODE` 必须显式写，否则 Dockerfile 默认 `all` 会挂全部路由。
+6. **入口**：chat/agent 用 Service；worker 不要 Service，消费者组自己分摊。
+
+**没在 kind 上跑过**：单节点 kind 证明不了调度、HPA、跨节点故障转移，所以这里只给清单和映射，不宣称“已上 K8s”。
