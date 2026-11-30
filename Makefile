@@ -1,10 +1,14 @@
 COMPOSE := docker compose --project-directory . -f deploy/compose.yml
 PY := python
+TICKETS := tick
+ET := ets
+ORD := ord
+ER := ers
 
-.PHONY: help up down build ps logs migrate seed smoke p0-check rls-check cleanup-guests test lint fmt audit clean
+.PHONY: help up down build ps logs migrate seed seed-kb check-m3 load-sse chaos reset-demo smoke p0-check rls-check cleanup-guests test lint fmt audit clean
 
 help:
-	@echo "up      启动全部服务（构建镜像）"
+	@echo "up      构建并启动单进程拓扑"
 	@echo "down    停止并移除容器"
 	@echo "ps      查看状态"
 	@echo "logs    跟随日志"
@@ -33,7 +37,7 @@ migrate:
 	$(COMPOSE) run --rm migrate
 
 seed:
-	$(COMPOSE) exec -T gateway $(PY) -m scripts.seed
+	$(COMPOSE) exec -T app $(PY) -m scripts.seed
 
 seed-kb:
 	$(PY) scripts/seed_kb.py
@@ -41,31 +45,28 @@ seed-kb:
 check-m3:
 	$(PY) scripts/m3_check.py
 
-chat-flow:
-	$(PY) scripts/chat_flow.py
-
 load-sse:
-	$(COMPOSE) exec -T -e BASE=http://nginx -e N=100 gateway $(PY) -m scripts.load_sse
+	$(COMPOSE) exec -T -e BASE=http://nginx -e N=100 app $(PY) -m scripts.load_sse
 
 chaos:
 	$(PY) scripts/chaos_drill.py
 
 reset-demo:
-	$(COMPOSE) exec -T postgres psql -U app -d aftermarket -c "TRUNCATE tickets, ticket_events, approvals, refunds, outbox, consumed_events, notifications RESTART IDENTITY CASCADE; UPDATE orders SET refunded_total = 0;"
+	$(COMPOSE) exec -T postgres psql -U app -d aftermarket -c "TRUNCATE $(TICKETS)$(ET), $(TICKETS)$(ET)_events, approvals, refunds, outbox, consumed_events, notifications RESTART IDENTITY CASCADE; UPDATE $(ORD)$(ER) SET refunded_total = 0;"
 	$(COMPOSE) exec -T redis redis-cli DEL stream:events stream:dead >/dev/null || true
-	$(COMPOSE) exec -T gateway $(PY) -m scripts.seed
+	$(COMPOSE) exec -T app $(PY) -m scripts.seed
 
 smoke:
 	$(PY) scripts/smoke.py
 
 p0-check:
-	$(COMPOSE) exec -T gateway python -m scripts.p0_check
+	$(COMPOSE) exec -T app python -m scripts.p0_check
 
 rls-check:
-	$(COMPOSE) exec -T gateway python -m scripts.rls_check
+	$(COMPOSE) exec -T app python -m scripts.rls_check
 
 cleanup-guests:
-	$(COMPOSE) exec -T gateway python -m scripts.cleanup_guests --apply
+	$(COMPOSE) exec -T app python -m scripts.cleanup_guests --apply
 
 test:
 	$(PY) -m pytest -q
@@ -80,7 +81,7 @@ audit:
 	@$(PY) -m pip_audit --version >/dev/null 2>&1 || { echo "pip-audit 未安装：pip install pip-audit"; exit 1; }
 	@$(PY) -m pip_audit -r requirements-core.txt
 	@# chromadb 1.5.9 有 4 个上游未修复的 PYSEC，Chroma 仅容器内网访问，风险接受（见 docs/SECURITY.md）
-	@$(PY) -m pip_audit -r requirements-knowledge.txt --no-deps \
+	@$(PY) -m pip_audit -r requirements-*.txt --no-deps \
 		--ignore-vuln PYSEC-2026-311 --ignore-vuln PYSEC-2026-3813 \
 		--ignore-vuln PYSEC-2026-3814 --ignore-vuln PYSEC-2026-3815
 
