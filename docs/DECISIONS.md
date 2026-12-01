@@ -108,7 +108,7 @@
 - `documents` 增加 `version int`、`content_hash`、`status(PENDING/READY/ARCHIVED/DELETED)`
 - `chunks` 增加 `doc_version`、`active bool`
 - 更新流程：算 hash → 未变则跳过 → 新版本 INSERT（active=false）→ 切分入库 → 校验条数 → 事务内 `active` 翻转 → 旧版异步删除
-- 检索条件必须带 `tenant_id + active=true`（gRPC 层强制，漏了直接报错）
+- 检索条件必须带 `tenant_id + active=true`（knowledge service 层强制，漏了直接报错）
 - 删除：`status=DELETED` 且 `active=false` → 定时任务 24h 后硬删
 
 **验收**
@@ -353,7 +353,7 @@
 **实现**
 - SSE 端点循环里 `await request.is_disconnected()`
 - agent 调用用 `asyncio.create_task` + `try/finally` 取消
-- httpx stream 关闭；gRPC 调用传 deadline 并 cancel
+- httpx stream 关闭；工具调用带超时并 cancel
 
 **验收**：点停止后 1s 内上游无新增 token（日志可见），指标计数 +1。
 

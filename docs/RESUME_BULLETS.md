@@ -1,28 +1,31 @@
-# 简历 bullet（P1，数字均来自实测）
+# 简历 bullet：模块化单体售后 Agent 平台
 
-> 原则：每一条都能在仓库里找到对应实现或验收记录；没有实现的不写。
+> 原则：每条都能在仓库里找到实现或验收记录；没有实现的不写。
+> 数字必须带口径：微服务版实测 / 当前单进程版实测。
 
-## 主 bullet（4 条，每条一行）
+## 主 bullet（4 条）
 
-1. **多服务售后 Agent 平台**：Docker Compose 单机部署 6 服务 + worker（14 个常驻容器），链路覆盖 HTTP / gRPC / Redis Streams。
-2. **Agent 与业务解耦**：LLM 只做意图与表达，金额计算、状态迁移、审批权限、工具参数由代码裁决；三层幂等（HTTP Key → 工单唯一键 → 退款 idem_key）+ outbox + 消费去重 + 重投死信 + XAUTOCLAIM（min-idle 60s）回收 PEL，1000 并发重复请求实测 1 单 1 退款。
-3. **多租户与资金安全**：全表 `tenant_id` + 查询强制带租户条件；tickets/approvals/refunds/orders/shipments 启用 Postgres RLS，ticket/order 以非 owner 角色连接（无租户上下文返回 0 行、跨租户写入被拒）；JWT + refresh 轮换与重用吊销 + Argon2。
-4. **可观测与交付**：Prometheus 抓 6 服务、Grafana 6 面板 + 6 条告警、OTel→Jaeger 跨服务 trace；GitHub Actions 覆盖 lint/单测/依赖审计/迁移/RLS/退款 E2E/smoke。
+1. **模块化单体售后 Agent 平台**：单进程 FastAPI 挂 core（认证/配置/DB）与 chat、agent、ticket、order、knowledge 六个模块，worker 旁挂；单机 Docker Compose 常驻 8 个容器，入口只有 nginx → app。
+2. **模块边界与调用**：模块之间只通过 service 函数调用，没有远程 RPC、没有内部 HTTP；边界由 `tests/boundaries` 强制，表所有权按模块划分。
+3. **多租户与资金安全**：owner（系统任务）+ `app_rw`（请求路径）双引擎；5 张资金表 FORCE RLS，`BYPASSRLS` 只给系统任务；跨租户读 0 行、写被拒。
+4. **业务正确性与异步链路**：三层幂等（HTTP Key → 工单唯一键 → 退款 idem_key）+ outbox + 消费去重 + 延迟重投（2s/4s）+ 死信；异步 chat 用 job 表 + 原子抢单 + reaper；工具超时、熔断、降级保留。
 
 ## 备选（按岗位替换）
 
-- 投后端岗：把第 4 条换成“对账 job 自动修复退款成功但工单未回写的差异；order 503 故障注入下接口返回 201 + 降级话术”。
-- 投 Agent 岗：把第 2 条展开成“意图分类 + 4 工具 + 引用校验 + 转人工；确定性优先，避免‘确认’被误分类为闲聊”。
+- 后端岗：展开第 4 条的 outbox/延迟重投/reaper，以及 `expected_version` 乐观锁（冲突返回 409）。
+- Agent 岗：展开第 1、2 条的 Agent 边界：LLM 只做意图与表达，金额、状态、审批、工具参数由代码裁决。
 
 ## 不要写进简历的
 
 | 不要写 | 原因 |
 |---|---|
-| 百万级/高并发 | 实测规模是 100 SSE、1000 重复请求、20 次 HTTP bench |
-| “生产级” | 单机 Compose，非 K8s；多副本未验证 |
-| 全库 RLS | 只有 5 张资金表，其余仍是应用层过滤 |
-| 真实模型生产链路 | 默认 `LLM_MOCK=1`，真实模型是手工验证 |
+| “微服务” | 已合并为单进程模块化单体 |
+| “多副本” | 单进程部署，没有验证多副本负载均衡 |
+| “远程 RPC” | 已删除，knowledge 改为进程内函数调用 |
+| “生产级” | 单机 Compose，非生产部署 |
+| 无口径的 1000 并发/P95 | 1000 并发是微服务版本实测；直调后 P95 未重测 |
+| 全库 RLS | 只有 5 张资金表，其余是应用层租户条件 |
 
 ## 一句话版本
 
-> 多服务售后 Agent：Agent 只做表达、代码裁决金额与状态；三层幂等 + outbox，1000 并发只退一笔；gRPC 检索 + SSE + Prometheus/Jaeger 全链路。
+> 模块化单体售后 Agent：单进程六个模块 + worker，模块间进程内调用；Agent 只做表达、代码裁决金额与状态；双引擎 RLS + 三层幂等 + outbox，异步 job 可恢复。

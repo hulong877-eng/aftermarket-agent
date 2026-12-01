@@ -42,7 +42,7 @@
 
 ## 关键设计
 
-- **三层幂等**：HTTP `Idempotency-Key` → 工单唯一键 → 退款唯一键；1000 并发只产生 1 单 1 笔退款（手工脚本验证，非 CI 门禁）。
+- **三层幂等**：HTTP `Idempotency-Key` → 工单唯一键 → 退款唯一键；1000 并发只产生 1 单 1 笔退款（微服务版本实测，手工脚本验证，非 CI 门禁）。
 
 - **状态机在代码里**：`IDLE→COLLECTING→CONFIRMING→EXECUTING→WAIT_APPROVAL→DONE/HANDOFF`，模型只提议，代码裁决。
 
@@ -164,9 +164,7 @@ RLS 覆盖资金五表（tickets/approvals/refunds/orders/shipments）；单进�
 
 | [docs/METHODOLOGY.md](docs/METHODOLOGY.md) | 从项目中抽出的可复用方法论 |
 
-| [docs/adr/](docs/adr/) | 关键决策记录（单体化、代码组织与锁） |
+| [docs/adr/](docs/adr/) | 关键决策记录（单体化决策、旧 RPC 废弃记录） |
 
 | [docs/verification/](docs/verification/) | 每个阶段的验收记录与实测数据 |
-
-| [docs/archive/](docs/archive/) | 早期方案（已归档） |
 

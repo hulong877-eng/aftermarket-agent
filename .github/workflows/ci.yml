@@ -18,6 +18,8 @@ jobs:
           pip install -r requirements-core.txt pytest pytest-asyncio fakeredis ruff pip-audit pyyaml
       - name: Lint
         run: ruff check .
+      - name: Docs drift check
+        run: python scripts/checks/check_docs.py
       - name: Unit tests
         run: pytest -q tests/unit tests/test_health.py tests/boundaries
       - name: Dependency audit

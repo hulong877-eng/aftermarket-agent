@@ -23,7 +23,7 @@ curl -s http://127.0.0.1:8080/healthz
 
 预期：回答分点，带 `（来源：refund-policy.md）`，右上角状态显示 `policy_qa`。
 
-讲：知识库是 Chroma + BGE 中文 embedding，走 gRPC 检索（deadline 3s）。
+讲：知识库是 Chroma + BGE 中文 embedding，进程内检索（工具超时 3s）。
 
 ## 2. 查物流（1 分钟）
 
